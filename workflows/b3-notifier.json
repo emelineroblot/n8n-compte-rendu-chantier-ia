@@ -1,0 +1,324 @@
+{
+  "name": "[CR chantier] B3 - Notifier",
+  "nodes": [
+    {
+      "id": "aaf362d0-96e3-5cba-a93d-810e3a2e14f4",
+      "name": "Notification à envoyer",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b41081af-5c1e-535b-803f-787f2d12a9df",
+      "name": "Rédiger la notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// B3 - Rédiger la notification (une exécution par message). E-mail, et aussi Telegram\n// et aux pièces jointes. Entrée : `canal` (email | telegram), `destinataire` (adresse ou chat_id), `modele`, `sujet`\n// (avec {{variables}}, chemins pointés acceptés), `variables`, `expediteur`, `reply_to`. Une pièce jointe binaire\n// `piece_jointe` éventuelle est transmise telle quelle à l'e-mail.\n// Décide de la suite : envoyer par e-mail, envoyer sur Telegram, ou bloquer (variable manquante, destinataire invalide).\n// Rien ici n'est propre au BTP : modèle, variables et destinataire viennent du workflow appelant.\nconst e = $json;\nconst variables = e.variables || {};\nconst manquantes = new Set();\n\nfunction remplir(modele) {\n  return String(modele || '').replace(/\\{\\{\\s*([\\w.]+)\\s*\\}\\}/g, (_, cle) => {\n    const v = cle.split('.').reduce((o, k) => (o == null ? undefined : o[k]), variables);\n    if (v === undefined || v === null || v === '') { manquantes.add(cle); return ''; }\n    return String(v);\n  });\n}\n\nconst echapper = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst LIEN = /\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g;\n\nfunction enHtml(texte) {\n  const paragraphes = echapper(texte).split(/\\n{2,}/).map(p =>\n    '<p style=\"margin:0 0 14px\">' + p\n      .replace(LIEN, '<a href=\"$2\" style=\"color:#0f5e8c;font-weight:600\">$1</a>')\n      .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')\n      .replace(/\\n/g, '<br>') + '</p>');\n  return '<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2933\">' + paragraphes.join('') + '</div>';\n}\n\n// Telegram (parse_mode HTML) : seules quelques balises sont admises, tout le reste est échappé.\nconst enTelegram = texte => echapper(texte).replace(LIEN, '<a href=\"$2\">$1</a>').replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>');\n\nconst canal = e.canal === 'telegram' ? 'telegram' : 'email';\nconst sujet = remplir(e.sujet);\nconst corps = remplir(e.modele);\nconst destinataire = String(e.destinataire ?? '').trim();\n\nconst erreurs = [];\nif (manquantes.size) erreurs.push('variables manquantes : ' + [...manquantes].join(', '));\nif (canal === 'email' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(destinataire)) erreurs.push('adresse e-mail invalide');\nif (canal === 'telegram' && !/^-?\\d{5,}$/.test(destinataire)) erreurs.push('chat_id Telegram invalide');\n\nconst meta = {};\nfor (const [k, v] of Object.entries(e)) {\n  if (!['modele', 'sujet', 'variables', 'destinataire', 'reply_to', 'expediteur', 'canal'].includes(k)) meta[k] = v;\n}\n\nconst binary = $input.item.binary || {};\nreturn {\n  json: {\n    action: erreurs.length ? 'bloquer' : canal,\n    erreurs,\n    canal,\n    de: e.expediteur || 'Votre entreprise <contact@votre-entreprise.fr>',\n    a: destinataire,\n    repondre_a: e.reply_to || '',\n    sujet,\n    corps: corps.replace(LIEN, '$1 : $2').replace(/\\*\\*([^*]+)\\*\\*/g, '$1'),\n    html: enHtml(corps),\n    telegram: enTelegram(corps),\n    piece_jointe: binary.piece_jointe ? 'piece_jointe' : '',\n    meta,\n  },\n  binary,\n};"
+      }
+    },
+    {
+      "id": "dd407a1b-f55e-5c10-9bde-9e3b750b5469",
+      "name": "Canal",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "email",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "email"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "telegram",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "telegram"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "bloqué"
+        }
+      }
+    },
+    {
+      "id": "7d515abe-df06-516b-9b05-8f575f098e97",
+      "name": "Envoyer par e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        672,
+        120
+      ],
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "={{ $json.de }}",
+        "toEmail": "={{ $json.a }}",
+        "subject": "={{ $json.sujet }}",
+        "emailFormat": "both",
+        "text": "={{ $json.corps }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "replyTo": "={{ $json.repondre_a }}",
+          "fileAttachments": "={{ $json.piece_jointe }}"
+        }
+      }
+    },
+    {
+      "id": "76ebfdb7-70a8-5027-9fb9-82ce3fb181be",
+      "name": "Résultat : e-mail envoyé",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const m = $('Rédiger la notification').item.json;\nreturn { json: { statut: 'envoyé', canal: 'email', message_id: $json.messageId || '', envoye_le: $now.toISO(), a: m.a, sujet: m.sujet, corps: m.corps, erreurs: [], meta: m.meta } };"
+      }
+    },
+    {
+      "id": "5d2f29d8-6d8f-5878-a494-6d312b445a0a",
+      "name": "Réunir les résultats",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      }
+    },
+    {
+      "id": "e6f37b7f-c5de-58b1-a2c3-3acf7059b97a",
+      "name": "Envoyer sur Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.a }}",
+        "text": "={{ $json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      }
+    },
+    {
+      "id": "8acdbbb2-e9b1-59b6-9a24-124fadbaa54a",
+      "name": "Résultat : Telegram envoyé",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const m = $('Rédiger la notification').item.json;\nreturn { json: { statut: 'envoyé', canal: 'telegram', message_id: String($json.result?.message_id ?? ''), envoye_le: $now.toISO(), a: m.a, sujet: m.sujet, corps: m.corps, erreurs: [], meta: m.meta } };"
+      }
+    },
+    {
+      "id": "0a577ba1-06e3-5723-8e87-2e92047390d7",
+      "name": "Résultat : bloqué",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        480
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const m = $json;\nreturn { json: { statut: 'bloqué', canal: m.canal, message_id: '', envoye_le: '', a: m.a, sujet: m.sujet, corps: m.corps, erreurs: m.erreurs, meta: m.meta } };"
+      }
+    },
+    {
+      "id": "a321fa94-3323-5deb-a9de-78bdf9410610",
+      "name": "Sticky Note 8f041e10",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -80
+      ],
+      "parameters": {
+        "content": "## B3 - Notifier (sous-workflow générique)\n\n**Entrée** : `canal` (email | telegram), `destinataire` (adresse ou chat_id), `modele` et `sujet` avec `{{variables}}`, `variables`, `expediteur`, `reply_to`, pièce jointe binaire `piece_jointe` (e-mail).\n\n**Traitement** : remplissage du modèle (liens `[texte](https://…)`, gras `**…**`), HTML pour l'e-mail, HTML restreint pour Telegram. Variable manquante ou destinataire invalide : rien n'est envoyé (`bloqué`).\n\n**Sortie** (une ligne par message, toujours) : `statut` (envoyé | bloqué), `canal`, `message_id`, `envoye_le`, `erreurs`. Les trois branches se rejoignent dans un Merge final.\n\nRien n'est propre au BTP ici : une alerte, un compte rendu ou un digest ne diffèrent que par le modèle et les variables.",
+        "color": 4,
+        "width": 760,
+        "height": 340
+      }
+    }
+  ],
+  "connections": {
+    "Notification à envoyer": {
+      "main": [
+        [
+          {
+            "node": "Rédiger la notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rédiger la notification": {
+      "main": [
+        [
+          {
+            "node": "Canal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canal": {
+      "main": [
+        [
+          {
+            "node": "Envoyer par e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Envoyer sur Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Résultat : bloqué",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer par e-mail": {
+      "main": [
+        [
+          {
+            "node": "Résultat : e-mail envoyé",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Résultat : e-mail envoyé": {
+      "main": [
+        [
+          {
+            "node": "Réunir les résultats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer sur Telegram": {
+      "main": [
+        [
+          {
+            "node": "Résultat : Telegram envoyé",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Résultat : Telegram envoyé": {
+      "main": [
+        [
+          {
+            "node": "Réunir les résultats",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Résultat : bloqué": {
+      "main": [
+        [
+          {
+            "node": "Réunir les résultats",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

@@ -1,0 +1,4 @@
+chantier_id,nom,client_civilite,client_nom,client_societe,client_email,adresse,code_postal,ville,alias,statut,validation_requise
+CH-01,Rénovation salle de bain et cuisine,M. et Mme,Martin,,client01@example.com,8 rue des Mouettes,34200,Sète,"Martin, Sète, Mouettes",en cours,non
+CH-02,Extension de maison (25 m²),Mme,Lefèvre,,client02@example.com,21 allée des Micocouliers,34070,Montpellier,"Lefèvre, extension, Micocouliers",en cours,non
+CH-03,Aménagement d'une boulangerie,M.,Benard,Le Fournil des Arceaux,client03@example.com,5 boulevard des Platanes,34000,Montpellier,"Fournil, Arceaux, boulangerie, Benard",en cours,non

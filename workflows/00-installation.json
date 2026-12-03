@@ -1,0 +1,378 @@
+{
+  "name": "[CR chantier] 00 - Installation",
+  "nodes": [
+    {
+      "id": "43fca479-d5e7-5549-ba02-a8b1488254fb",
+      "name": "Installer (une seule fois)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e8238d30-53c5-5b73-acad-9d6d2d79717e",
+      "name": "Créer le dossier principal",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "name": "Comptes rendus de chantier",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": "/ (Root folder)"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1290788-f0c0-59ff-b6ff-d1714a88ebfe",
+      "name": "Créer le dossier de réception",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "name": "_reception (avant rattachement)",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Créer le dossier principal').item.json.id }}"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3b4cb0a-07e9-5a9e-b71e-31d24f29841d",
+      "name": "Créer le Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        300
+      ],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "create",
+        "authentication": "oAuth2",
+        "title": "Comptes rendus de chantier",
+        "sheetsUi": {
+          "sheetValues": [
+            {
+              "title": "Réglages"
+            },
+            {
+              "title": "Chantiers"
+            },
+            {
+              "title": "Lots"
+            },
+            {
+              "title": "Comptes rendus"
+            },
+            {
+              "title": "Avancements"
+            },
+            {
+              "title": "Réserves"
+            },
+            {
+              "title": "Photos"
+            },
+            {
+              "title": "Alertes"
+            }
+          ]
+        },
+        "options": {
+          "locale": "fr_FR"
+        }
+      }
+    },
+    {
+      "id": "c23c5b5f-80cd-5d72-8077-3c381cd398b8",
+      "name": "Ranger le Sheet dans le dossier",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Créer le Google Sheet').item.json.spreadsheetId }}"
+        },
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Créer le dossier principal').item.json.id }}"
+        }
+      }
+    },
+    {
+      "id": "65d6ada3-0cd6-5fa7-8330-747c7a774024",
+      "name": "Lister les chantiers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 00 - Une ligne par chantier du jeu d'exemple, pour créer son dossier Drive (« CH-01 - Martin - Sète »).\nconst DONNEES = JSON.parse(\"{\\n  \\\"entreprise\\\": {\\n    \\\"nom\\\": \\\"Votre entreprise\\\",\\n    \\\"artisan\\\": \\\"Votre nom\\\",\\n    \\\"adresse\\\": \\\"Votre adresse\\\",\\n    \\\"telephone\\\": \\\"Votre téléphone\\\",\\n    \\\"email\\\": \\\"contact@votre-entreprise.fr\\\",\\n    \\\"expediteur\\\": \\\"Votre entreprise <contact@votre-entreprise.fr>\\\",\\n    \\\"reply_to\\\": \\\"contact@votre-entreprise.fr\\\",\\n    \\\"conducteur_email\\\": \\\"conducteur@votre-entreprise.fr\\\"\\n  },\\n  \\\"chantiers\\\": [\\n    {\\n      \\\"chantier_id\\\": \\\"CH-01\\\",\\n      \\\"nom\\\": \\\"Rénovation salle de bain et cuisine\\\",\\n      \\\"client_civilite\\\": \\\"M. et Mme\\\",\\n      \\\"client_nom\\\": \\\"Martin\\\",\\n      \\\"client_societe\\\": \\\"\\\",\\n      \\\"client_email\\\": \\\"client01@example.com\\\",\\n      \\\"adresse\\\": \\\"8 rue des Mouettes\\\",\\n      \\\"code_postal\\\": \\\"34200\\\",\\n      \\\"ville\\\": \\\"Sète\\\",\\n      \\\"alias\\\": [\\n        \\\"Martin\\\",\\n        \\\"Sète\\\",\\n        \\\"Mouettes\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Plomberie\\\",\\n          \\\"date_debut\\\": \\\"2026-10-30\\\",\\n          \\\"date_fin\\\": \\\"2026-11-17\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-09\\\",\\n          \\\"date_fin\\\": \\\"2026-11-24\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Carrelage\\\",\\n          \\\"date_debut\\\": \\\"2026-11-16\\\",\\n          \\\"date_fin\\\": \\\"2026-11-26\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Peinture\\\",\\n          \\\"date_debut\\\": \\\"2026-11-24\\\",\\n          \\\"date_fin\\\": \\\"2026-12-01\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    },\\n    {\\n      \\\"chantier_id\\\": \\\"CH-02\\\",\\n      \\\"nom\\\": \\\"Extension de maison (25 m²)\\\",\\n      \\\"client_civilite\\\": \\\"Mme\\\",\\n      \\\"client_nom\\\": \\\"Lefèvre\\\",\\n      \\\"client_societe\\\": \\\"\\\",\\n      \\\"client_email\\\": \\\"client02@example.com\\\",\\n      \\\"adresse\\\": \\\"21 allée des Micocouliers\\\",\\n      \\\"code_postal\\\": \\\"34070\\\",\\n      \\\"ville\\\": \\\"Montpellier\\\",\\n      \\\"alias\\\": [\\n        \\\"Lefèvre\\\",\\n        \\\"extension\\\",\\n        \\\"Micocouliers\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Gros œuvre\\\",\\n          \\\"date_debut\\\": \\\"2026-10-20\\\",\\n          \\\"date_fin\\\": \\\"2026-11-14\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Charpente\\\",\\n          \\\"date_debut\\\": \\\"2026-11-11\\\",\\n          \\\"date_fin\\\": \\\"2026-11-25\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Menuiseries\\\",\\n          \\\"date_debut\\\": \\\"2026-11-24\\\",\\n          \\\"date_fin\\\": \\\"2026-12-04\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-29\\\",\\n          \\\"date_fin\\\": \\\"2026-12-09\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    },\\n    {\\n      \\\"chantier_id\\\": \\\"CH-03\\\",\\n      \\\"nom\\\": \\\"Aménagement d'une boulangerie\\\",\\n      \\\"client_civilite\\\": \\\"M.\\\",\\n      \\\"client_nom\\\": \\\"Benard\\\",\\n      \\\"client_societe\\\": \\\"Le Fournil des Arceaux\\\",\\n      \\\"client_email\\\": \\\"client03@example.com\\\",\\n      \\\"adresse\\\": \\\"5 boulevard des Platanes\\\",\\n      \\\"code_postal\\\": \\\"34000\\\",\\n      \\\"ville\\\": \\\"Montpellier\\\",\\n      \\\"alias\\\": [\\n        \\\"Fournil\\\",\\n        \\\"Arceaux\\\",\\n        \\\"boulangerie\\\",\\n        \\\"Benard\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Démolition\\\",\\n          \\\"date_debut\\\": \\\"2026-10-25\\\",\\n          \\\"date_fin\\\": \\\"2026-11-04\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-07\\\",\\n          \\\"date_fin\\\": \\\"2026-11-22\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Plomberie\\\",\\n          \\\"date_debut\\\": \\\"2026-11-09\\\",\\n          \\\"date_fin\\\": \\\"2026-11-21\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Revêtement de sol\\\",\\n          \\\"date_debut\\\": \\\"2026-11-22\\\",\\n          \\\"date_fin\\\": \\\"2026-11-29\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"context_bias\\\": [\\n    \\\"Arceaux\\\",\\n    \\\"Benard\\\",\\n    \\\"Fournil\\\",\\n    \\\"Lefèvre\\\",\\n    \\\"Martin\\\",\\n    \\\"Micocouliers\\\",\\n    \\\"Montpellier\\\",\\n    \\\"Mouettes\\\",\\n    \\\"Sète\\\",\\n    \\\"boulangerie\\\",\\n    \\\"extension\\\"\\n  ],\\n  \\\"regles\\\": {\\n    \\\"tolerance_retard_pts\\\": 10,\\n    \\\"seuil_grave_pts\\\": 25\\n  },\\n  \\\"jour_reference\\\": \\\"2026-11-19\\\"\\n}\");\nconst racine = $('Créer le dossier principal').first().json.id;\nreturn DONNEES.chantiers.map(c => ({\n  json: { chantier_id: c.chantier_id, nom_dossier: c.chantier_id + ' - ' + c.client_nom + ' - ' + c.ville, parent: racine },\n}));"
+      }
+    },
+    {
+      "id": "041dddcf-9af3-574e-adf2-ed4c90b7f6e3",
+      "name": "Créer le dossier du chantier",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1568,
+        300
+      ],
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "name": "={{ $json.nom_dossier }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.parent }}"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ea775328-efd0-56c3-b49c-0046115533e5",
+      "name": "Préparer en-têtes, chantiers, lots et réglages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 00 - Préparer le contenu du Sheet : en-têtes des 8 onglets, chantiers et lots du jeu d'exemple, réglages.\n// Le planning du jeu d'exemple est recalé sur le jour de l'installation (mêmes écarts que dans la vidéo).\n// Après l'installation, remplacez les réglages marqués « à remplir » directement dans l'onglet Réglages.\n// ---- début de commun/sheet.js ----\n// Onglets et colonnes du Google Sheet « Comptes rendus de chantier ».\n// Partagé par 00 - Installation et par les workflows qui lisent ou écrivent des lignes (// @inclure sheet.js).\nconst ENTETES = {\n  'Réglages': ['cle', 'valeur', 'commentaire'],\n  Chantiers: ['chantier_id', 'nom', 'client_civilite', 'client_nom', 'client_societe', 'client_email', 'adresse', 'code_postal',\n    'ville', 'alias', 'statut', 'validation_requise', 'dossier_drive_id', 'cree_le'],\n  Lots: ['lot_id', 'chantier_id', 'ordre', 'lot', 'date_debut', 'date_fin', 'avancement', 'avancement_le'],\n  'Comptes rendus': ['cr_id', 'chantier_id', 'version', 'statut', 'chat_id', 'message_id', 'source', 'note_recue_le',\n    'duree_audio_s', 'audio_drive_id', 'transcription', 'champs', 'citations', 'controles', 'confiance', 'ecarts',\n    'gravite_max', 'pdf_drive_id', 'transcrit_le', 'structure_le', 'pdf_le', 'envoye_le', 'delai_s', 'valide_le', 'erreur'],\n  // `declare` = avancement retenu (pourcentage dit, sinon estimation de l'état parlé ; `estime` = oui).\n  Avancements: ['cr_id', 'chantier_id', 'lot_id', 'lot', 'declare', 'prevu', 'ecart_pts', 'citation', 'etat', 'estime'],\n  'Réserves': ['reserve_id', 'cr_id', 'chantier_id', 'lot_id', 'lot', 'description', 'gravite', 'lot_deduit', 'citation',\n    'statut', 'levee_le'],\n  Photos: ['photo_id', 'chat_id', 'message_id', 'source', 'telegram_file_id', 'drive_id', 'nom_fichier', 'legende', 'recu_le',\n    'cr_id', 'statut'],\n  Alertes: ['alerte_id', 'cr_id', 'chantier_id', 'regle', 'gravite', 'message', 'envoyee_le'],\n};\n\n// Identifiant horodaté, sans collision entre exécutions parallèles (photos d'un album, notes simultanées).\nfunction nouvelId(prefixe) {\n  return prefixe + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();\n}\n// ---- fin de commun/sheet.js ----\nconst DONNEES = JSON.parse(\"{\\n  \\\"entreprise\\\": {\\n    \\\"nom\\\": \\\"Votre entreprise\\\",\\n    \\\"artisan\\\": \\\"Votre nom\\\",\\n    \\\"adresse\\\": \\\"Votre adresse\\\",\\n    \\\"telephone\\\": \\\"Votre téléphone\\\",\\n    \\\"email\\\": \\\"contact@votre-entreprise.fr\\\",\\n    \\\"expediteur\\\": \\\"Votre entreprise <contact@votre-entreprise.fr>\\\",\\n    \\\"reply_to\\\": \\\"contact@votre-entreprise.fr\\\",\\n    \\\"conducteur_email\\\": \\\"conducteur@votre-entreprise.fr\\\"\\n  },\\n  \\\"chantiers\\\": [\\n    {\\n      \\\"chantier_id\\\": \\\"CH-01\\\",\\n      \\\"nom\\\": \\\"Rénovation salle de bain et cuisine\\\",\\n      \\\"client_civilite\\\": \\\"M. et Mme\\\",\\n      \\\"client_nom\\\": \\\"Martin\\\",\\n      \\\"client_societe\\\": \\\"\\\",\\n      \\\"client_email\\\": \\\"client01@example.com\\\",\\n      \\\"adresse\\\": \\\"8 rue des Mouettes\\\",\\n      \\\"code_postal\\\": \\\"34200\\\",\\n      \\\"ville\\\": \\\"Sète\\\",\\n      \\\"alias\\\": [\\n        \\\"Martin\\\",\\n        \\\"Sète\\\",\\n        \\\"Mouettes\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Plomberie\\\",\\n          \\\"date_debut\\\": \\\"2026-10-30\\\",\\n          \\\"date_fin\\\": \\\"2026-11-17\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-09\\\",\\n          \\\"date_fin\\\": \\\"2026-11-24\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Carrelage\\\",\\n          \\\"date_debut\\\": \\\"2026-11-16\\\",\\n          \\\"date_fin\\\": \\\"2026-11-26\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-01-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-01\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Peinture\\\",\\n          \\\"date_debut\\\": \\\"2026-11-24\\\",\\n          \\\"date_fin\\\": \\\"2026-12-01\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    },\\n    {\\n      \\\"chantier_id\\\": \\\"CH-02\\\",\\n      \\\"nom\\\": \\\"Extension de maison (25 m²)\\\",\\n      \\\"client_civilite\\\": \\\"Mme\\\",\\n      \\\"client_nom\\\": \\\"Lefèvre\\\",\\n      \\\"client_societe\\\": \\\"\\\",\\n      \\\"client_email\\\": \\\"client02@example.com\\\",\\n      \\\"adresse\\\": \\\"21 allée des Micocouliers\\\",\\n      \\\"code_postal\\\": \\\"34070\\\",\\n      \\\"ville\\\": \\\"Montpellier\\\",\\n      \\\"alias\\\": [\\n        \\\"Lefèvre\\\",\\n        \\\"extension\\\",\\n        \\\"Micocouliers\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Gros œuvre\\\",\\n          \\\"date_debut\\\": \\\"2026-10-20\\\",\\n          \\\"date_fin\\\": \\\"2026-11-14\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Charpente\\\",\\n          \\\"date_debut\\\": \\\"2026-11-11\\\",\\n          \\\"date_fin\\\": \\\"2026-11-25\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Menuiseries\\\",\\n          \\\"date_debut\\\": \\\"2026-11-24\\\",\\n          \\\"date_fin\\\": \\\"2026-12-04\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-02-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-02\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-29\\\",\\n          \\\"date_fin\\\": \\\"2026-12-09\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    },\\n    {\\n      \\\"chantier_id\\\": \\\"CH-03\\\",\\n      \\\"nom\\\": \\\"Aménagement d'une boulangerie\\\",\\n      \\\"client_civilite\\\": \\\"M.\\\",\\n      \\\"client_nom\\\": \\\"Benard\\\",\\n      \\\"client_societe\\\": \\\"Le Fournil des Arceaux\\\",\\n      \\\"client_email\\\": \\\"client03@example.com\\\",\\n      \\\"adresse\\\": \\\"5 boulevard des Platanes\\\",\\n      \\\"code_postal\\\": \\\"34000\\\",\\n      \\\"ville\\\": \\\"Montpellier\\\",\\n      \\\"alias\\\": [\\n        \\\"Fournil\\\",\\n        \\\"Arceaux\\\",\\n        \\\"boulangerie\\\",\\n        \\\"Benard\\\"\\n      ],\\n      \\\"statut\\\": \\\"en cours\\\",\\n      \\\"validation_requise\\\": false,\\n      \\\"lots\\\": [\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-01\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 1,\\n          \\\"lot\\\": \\\"Démolition\\\",\\n          \\\"date_debut\\\": \\\"2026-10-25\\\",\\n          \\\"date_fin\\\": \\\"2026-11-04\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-02\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 2,\\n          \\\"lot\\\": \\\"Électricité\\\",\\n          \\\"date_debut\\\": \\\"2026-11-07\\\",\\n          \\\"date_fin\\\": \\\"2026-11-22\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-03\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 3,\\n          \\\"lot\\\": \\\"Plomberie\\\",\\n          \\\"date_debut\\\": \\\"2026-11-09\\\",\\n          \\\"date_fin\\\": \\\"2026-11-21\\\",\\n          \\\"avancement\\\": 0\\n        },\\n        {\\n          \\\"lot_id\\\": \\\"LOT-03-04\\\",\\n          \\\"chantier_id\\\": \\\"CH-03\\\",\\n          \\\"ordre\\\": 4,\\n          \\\"lot\\\": \\\"Revêtement de sol\\\",\\n          \\\"date_debut\\\": \\\"2026-11-22\\\",\\n          \\\"date_fin\\\": \\\"2026-11-29\\\",\\n          \\\"avancement\\\": 0\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"context_bias\\\": [\\n    \\\"Arceaux\\\",\\n    \\\"Benard\\\",\\n    \\\"Fournil\\\",\\n    \\\"Lefèvre\\\",\\n    \\\"Martin\\\",\\n    \\\"Micocouliers\\\",\\n    \\\"Montpellier\\\",\\n    \\\"Mouettes\\\",\\n    \\\"Sète\\\",\\n    \\\"boulangerie\\\",\\n    \\\"extension\\\"\\n  ],\\n  \\\"regles\\\": {\\n    \\\"tolerance_retard_pts\\\": 10,\\n    \\\"seuil_grave_pts\\\": 25\\n  },\\n  \\\"jour_reference\\\": \\\"2026-11-19\\\"\\n}\");\nconst dossiers = Object.fromEntries($('Lister les chantiers').all().map((it, i) => [it.json.chantier_id, $('Créer le dossier du chantier').all()[i].json.id]));\nconst e = DONNEES.entreprise;\nconst cree = new Date().toISOString();\nconst aujourdHui = DateTime.now().setZone('Europe/Paris').startOf('day');\nconst decalage = Math.round(aujourdHui.diff(DateTime.fromISO(DONNEES.jour_reference, { zone: 'Europe/Paris' }), 'days').days);\nconst decaler = d => (d ? DateTime.fromISO(d).plus({ days: decalage }).toISODate() : '');\n\nconst REGLAGES = [\n  ['chat_ids_autorises', 'VOTRE_ID_TELEGRAM', \"pour mémoire : la liste qui fait foi est CHAT_IDS_AUTORISES dans le nœud « Aiguiller » du workflow 01\"],\n  ['conducteur_chat_id', '', \"identifiant Telegram de la personne qui valide les comptes rendus « à valider » (vide : l'artisan qui a dicté) ; doit être dans la liste autorisée\"],\n  ['fenetre_photos_min', '30', \"photos du même compte reçues dans les N minutes avant la note : rattachées au compte rendu\"],\n  ['tolerance_retard_pts', String(DONNEES.regles.tolerance_retard_pts), \"retard toléré (points d'avancement) avant un écart « à surveiller »\"],\n  ['seuil_grave_pts', String(DONNEES.regles.seuil_grave_pts), \"retard au-delà duquel l'écart est « grave » (validation avant envoi)\"],\n  ['conducteur_email', e.conducteur_email, 'à remplir : destinataire des alertes et du récapitulatif du vendredi'],\n  ['expediteur', e.expediteur, \"à remplir : expéditeur des e-mails (celui du compte SMTP)\"],\n  ['reply_to', e.reply_to, 'à remplir : adresse de réponse des e-mails au client'],\n  ['entreprise_nom', e.nom, 'à remplir : en-tête du PDF'],\n  ['entreprise_artisan', e.artisan, 'à remplir : en-tête du PDF et signature des e-mails'],\n  ['entreprise_adresse', e.adresse, 'à remplir : en-tête du PDF'],\n  ['entreprise_telephone', e.telephone, 'à remplir : en-tête du PDF'],\n  ['entreprise_email', e.email, 'à remplir : en-tête du PDF'],\n  ['url_gotenberg', 'http://gotenberg:3000', 'adresse du service Gotenberg, vue depuis n8n (rendu du PDF)'],\n  ['dossier_racine_id', $('Créer le dossier principal').first().json.id, 'dossier Drive principal'],\n  ['dossier_reception_id', $('Créer le dossier de réception').first().json.id, 'audios et photos avant rattachement'],\n  ['jour_planning', aujourdHui.toISODate(), \"jour de l'installation : le planning du jeu d'exemple est daté à partir de ce jour\"],\n];\n\nconst ligne = (onglet, o) => ENTETES[onglet].map(c => (o[c] === undefined || o[c] === null ? '' : Array.isArray(o[c]) ? o[c].join(', ') : o[c]));\nconst chantiers = DONNEES.chantiers.map(c => ligne('Chantiers', { ...c, validation_requise: 'non', dossier_drive_id: dossiers[c.chantier_id], cree_le: cree }));\nconst lots = DONNEES.chantiers.flatMap(c => c.lots.map(l => ligne('Lots', { ...l, date_debut: decaler(l.date_debut), date_fin: decaler(l.date_fin), avancement: 0, avancement_le: '' })));\n\nconst data = Object.entries(ENTETES).map(([onglet, cols]) => ({\n  range: \"'\" + onglet + \"'!A1\",\n  values: [cols, ...(onglet === 'Réglages' ? REGLAGES : onglet === 'Chantiers' ? chantiers : onglet === 'Lots' ? lots : [])],\n}));\n\nreturn [{ json: { spreadsheetId: $('Créer le Google Sheet').first().json.spreadsheetId, body: { valueInputOption: 'RAW', data } } }];"
+      }
+    },
+    {
+      "id": "235a841f-581e-5817-aed8-58d0265d8b94",
+      "name": "Écrire le contenu du Sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2016,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $json.spreadsheetId }}/values:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "2f665d04-fb5d-561c-89c4-001d58ef66ea",
+      "name": "Récapitulatif des identifiants",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2240,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "spreadsheet_id",
+              "value": "={{ $('Créer le Google Sheet').first().json.spreadsheetId }}",
+              "type": "string"
+            },
+            {
+              "id": "r2",
+              "name": "dossier_racine_id",
+              "value": "={{ $('Créer le dossier principal').first().json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "dossier_reception_id",
+              "value": "={{ $('Créer le dossier de réception').first().json.id }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "34811f63-f054-58c6-b4b9-bdf0ffeb885c",
+      "name": "Sticky Note 797d2b5c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        60
+      ],
+      "parameters": {
+        "content": "## 00 - Installation (à lancer une seule fois, à la main)\n\nCrée à la racine de votre Drive le dossier « Comptes rendus de chantier », son sous-dossier `_reception`, un dossier par chantier du jeu d'exemple, et le Google Sheet « Comptes rendus de chantier » (8 onglets, chantiers et lots d'exemple, réglages). Le dernier nœud affiche les 3 identifiants à reporter dans les autres workflows (voir le README). Relancer recrée tout.",
+        "color": 5,
+        "width": 760,
+        "height": 200
+      }
+    }
+  ],
+  "connections": {
+    "Installer (une seule fois)": {
+      "main": [
+        [
+          {
+            "node": "Créer le dossier principal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Créer le dossier principal": {
+      "main": [
+        [
+          {
+            "node": "Créer le dossier de réception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Créer le dossier de réception": {
+      "main": [
+        [
+          {
+            "node": "Créer le Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Créer le Google Sheet": {
+      "main": [
+        [
+          {
+            "node": "Ranger le Sheet dans le dossier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ranger le Sheet dans le dossier": {
+      "main": [
+        [
+          {
+            "node": "Lister les chantiers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lister les chantiers": {
+      "main": [
+        [
+          {
+            "node": "Créer le dossier du chantier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Créer le dossier du chantier": {
+      "main": [
+        [
+          {
+            "node": "Préparer en-têtes, chantiers, lots et réglages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer en-têtes, chantiers, lots et réglages": {
+      "main": [
+        [
+          {
+            "node": "Écrire le contenu du Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écrire le contenu du Sheet": {
+      "main": [
+        [
+          {
+            "node": "Récapitulatif des identifiants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

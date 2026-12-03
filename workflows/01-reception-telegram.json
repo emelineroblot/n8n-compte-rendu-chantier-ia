@@ -1,0 +1,445 @@
+{
+  "name": "[CR chantier] 01 - Réception Telegram",
+  "nodes": [
+    {
+      "id": "8d431397-710b-5ca5-9df8-f81914d80ace",
+      "name": "Message Telegram",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "c9f24d25-bf0a-5493-8c1e-e9a389647068",
+      "name": "Aiguiller",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 01 - Aiguiller un message Telegram : photo, note vocale, bouton, autre ; refus poli pour un compte non autorisé.\n// L'heure de la note est celle du message Telegram (fin de l'enregistrement), base du délai de preuve.\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst u = $json;\nconst m = u.message;\nconst cb = u.callback_query;\nconst chat = String((m && m.chat && m.chat.id) || (cb && cb.message && cb.message.chat && cb.message.chat.id) || '');\nconst base = { chat_id: chat, source: 'telegram' };\nif (!CHAT_IDS_AUTORISES.includes(chat)) {\n  return [{ json: { ...base, type: 'autre', texte: \"Ce bot est réservé à l'équipe : votre compte n'est pas autorisé. Communiquez cet identifiant à votre responsable : \" + chat } }];\n}\nif (cb && /^valider\\|/.test(cb.data || '')) return [{ json: { ...base, type: 'valider', callback_id: cb.id, data: cb.data, message_id: cb.message.message_id } }];\nif (cb) return [{ json: { ...base, type: 'bouton', callback_id: cb.id, data: cb.data, message_id: cb.message.message_id } }];\nif (!m) return [];\nconst recu = DateTime.fromSeconds(m.date).setZone(ZONE).toISO({ suppressMilliseconds: true });\nconst image = m.photo && m.photo.length ? m.photo[m.photo.length - 1] : (m.document && /^image\\//.test(m.document.mime_type || '') ? m.document : null);\nif (image) {\n  return [{ json: { ...base, type: 'photo', message_id: m.message_id, recu_le: recu, telegram_file_id: image.file_id,\n    legende: m.caption || '', nom_fichier: 'photo-' + m.message_id + (m.document ? '-' + (m.document.file_name || 'image.jpg') : '.jpg') } }];\n}\nconst son = m.voice || m.audio;\nif (son) {\n  return [{ json: { ...base, type: 'note', message_id: m.message_id, note_recue_le: recu, duree_audio_s: son.duration || '',\n    telegram_file_id: son.file_id, nom_fichier: 'note-' + m.message_id + '.ogg' } }];\n}\nreturn [{ json: { ...base, type: 'autre', texte: \"Envoyez d'abord vos photos du chantier, puis une note vocale : je prépare le compte rendu et je l'envoie au client.\" } }];"
+      }
+    },
+    {
+      "id": "56d1b538-0790-59c5-8c00-47bfe99a3657",
+      "name": "Type de message",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "photo",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.type }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "photo"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "note",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.type }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "note"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "valider",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.type }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "valider"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "bouton",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.type }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "bouton"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "autre"
+        }
+      }
+    },
+    {
+      "id": "06d736b3-4195-5fea-a3f4-97c88564fdf1",
+      "name": "Télécharger la photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        80
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "fileId": "={{ $json.telegram_file_id }}",
+        "download": true,
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "6419bbfc-bace-50ce-afca-298cc776a438",
+      "name": "Joindre les informations (photo)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "return { json: $('Aiguiller').item.json, binary: $input.item.binary };"
+      }
+    },
+    {
+      "id": "ecbaf999-bac6-5a0e-becc-037294ade8a6",
+      "name": "Traiter la photo (01a)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        80
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] 01a - Traiter une photo"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "857364be-860d-5010-acdc-862befdcdf8a",
+      "name": "Télécharger la note",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        260
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "fileId": "={{ $json.telegram_file_id }}",
+        "download": true,
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "ac7cc5fe-a9ef-5519-b5a4-7787782e89f2",
+      "name": "Joindre les informations (note)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "return { json: $('Aiguiller').item.json, binary: $input.item.binary };"
+      }
+    },
+    {
+      "id": "6691c068-9339-5d49-a191-a146a77ae089",
+      "name": "Traiter la note (02)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        260
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] 02 - Traiter une note"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "1bb59d06-4b8c-56c3-9f27-4186b76fa3c9",
+      "name": "Valider un compte rendu (04)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        760
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] 04 - Valider un compte rendu"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "51558488-e34a-5ad9-a57f-e7b95d38c8e1",
+      "name": "Choix du chantier (02b)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        440
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] 02b - Choix du chantier"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "a203b9ad-3707-5893-a195-ba7642bcefe0",
+      "name": "Répondre (aide ou refus)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        600
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texte }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "f4c6eb2d-ad2c-57b5-a19d-0ff9ec59e408",
+      "name": "Sticky Note 692e2516",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        60
+      ],
+      "parameters": {
+        "content": "## 01 - Réception Telegram (un bot dédié : un seul webhook par bot)\n\n**Liste blanche** : `CHAT_IDS_AUTORISES`, en tête du nœud « Aiguiller » ; tout autre compte reçoit un refus poli avec son identifiant. Photo → **01a** (dépôt Drive, en attente) ; note vocale → **02** ; bouton « Valider » → **04** ; bouton de chantier → **02b** ; texte → aide. Les sous-workflows tournent sans attente : la réception reste instantanée, même pour un album de photos.",
+        "color": 5,
+        "width": 760,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "Message Telegram": {
+      "main": [
+        [
+          {
+            "node": "Aiguiller",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aiguiller": {
+      "main": [
+        [
+          {
+            "node": "Type de message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Type de message": {
+      "main": [
+        [
+          {
+            "node": "Télécharger la photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Télécharger la note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Valider un compte rendu (04)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Choix du chantier (02b)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Répondre (aide ou refus)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger la photo": {
+      "main": [
+        [
+          {
+            "node": "Joindre les informations (photo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Joindre les informations (photo)": {
+      "main": [
+        [
+          {
+            "node": "Traiter la photo (01a)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger la note": {
+      "main": [
+        [
+          {
+            "node": "Joindre les informations (note)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Joindre les informations (note)": {
+      "main": [
+        [
+          {
+            "node": "Traiter la note (02)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

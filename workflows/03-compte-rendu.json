@@ -1,0 +1,1251 @@
+{
+  "name": "[CR chantier] 03 - Compte rendu",
+  "nodes": [
+    {
+      "id": "33690744-2d58-5ee6-8321-d07d262675f7",
+      "name": "Compte rendu demandé",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "59323a19-eba2-58ba-8f62-79c0505760c0",
+      "name": "Lire le Sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/VOTRE_ID_TABLEUR/values:batchGet?ranges=R%C3%A9glages&ranges=Chantiers&ranges=Lots&ranges=Comptes%20rendus&ranges=Avancements&ranges=R%C3%A9serves&ranges=Photos&ranges=Alertes&valueRenderOption=UNFORMATTED_VALUE",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "a2247c11-2a1d-57bb-97bb-8bcc4e2eff32",
+      "name": "Reprise ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        336,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$('Compte rendu demandé').first().json.reprise }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "8152319c-898c-5f2b-a167-923aa3115167",
+      "name": "Reprendre le détail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 (reprise, appelée par 04 après le bouton « Valider et envoyer ») - Détail du compte rendu sans nouvelle lecture par l'IA :\n// les lignes Avancements et Réserves du Google Sheet (corrections comprises), préparées par 04. Même forme que la sortie de B3 - Consolider.\n// ---- début de commun/lecture.js ----\n// Lecture du Sheet en un seul appel : le nœud HTTP « Lire le Sheet » fait un values:batchGet de tous les onglets\n// (UNFORMATTED_VALUE) ; lireOnglets() le transforme en tableaux d'objets avec leur row_number.\nfunction lireOnglets(reponse) {\n  const out = {};\n  for (const plage of (reponse && reponse.valueRanges) || []) {\n    const onglet = plage.range.split('!')[0].replace(/^'|'$/g, '');\n    const [entetes = [], ...lignes] = plage.values || [];\n    out[onglet] = lignes\n      .map((l, i) => {\n        const o = { row_number: i + 2 };\n        entetes.forEach((h, j) => { o[h] = l[j] === undefined ? '' : l[j]; });\n        return o;\n      })\n      .filter(o => entetes.some(h => o[h] !== ''));\n  }\n  out.reglages = Object.fromEntries((out['Réglages'] || []).map(r => [r.cle, String(r.valeur)]));\n  return out;\n}\n\nconst json = v => { if (!v) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };\nconst vrai = v => v === true || /^(true|vrai|oui|1)$/i.test(String(v).trim());\n// ---- fin de commun/lecture.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst s = lireOnglets($json);\nconst cr = (s['Comptes rendus'] || []).find(r => r.cr_id === e.cr_id);\nif (!cr) throw new Error('Compte rendu introuvable : ' + e.cr_id);\nconst enregistre = json(cr.champs) || {};\nconst c = e.champs_corriges;\nconst corrige = 'corrigé dans le tableur';\nconst champs = c ? {\n  date_visite: enregistre.date_visite || null,\n  avancements: (c.avancements || []).map(a => ({ lot: a.lot, etat: a.etat || null, pourcentage: a.pourcentage ?? null, citation: a.citation || corrige })),\n  reserves: (c.reserves || []).map(r => ({ lot: r.lot || null, description: r.description, gravite: r.gravite === 'à préciser' ? null : r.gravite,\n    lot_deduit: false, citation: r.citation || corrige })),\n  prochaines_etapes: (c.prochaines_etapes || []).map(x => ({ action: x.action, echeance: x.echeance || null, citation: x.citation || corrige })),\n  remarques: c.remarques || null,\n} : enregistre;\nreturn [{\n  json: {\n    meta: { ref: e.cr_id },\n    champs,\n    citations: json(cr.citations) || {},\n    controles: json(cr.controles) || [],\n    confiance: Number(cr.confiance) || 1,\n    lisible: true,\n    texte: e.transcription,\n  },\n}];"
+      }
+    },
+    {
+      "id": "e7517f8b-d210-504b-8eb1-46a65e3f47a3",
+      "name": "Détail retenu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: $json }];"
+      }
+    },
+    {
+      "id": "c6ac297f-82d4-5252-82cc-ade716e5f76c",
+      "name": "Lire le détail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Entrée de B3 - Consolider pour le détail du compte rendu, avec les lots du chantier reconnu.\n// ---- début de commun/btp.js ----\n// Paramétrage BTP des sous-workflows B3. Inclus dans les nœuds Code par `// @inclure btp.js`.\n// Rien de ceci n'est dans les sous-workflows B3 : ils reçoivent ces schémas, référentiels et règles en entrée.\n\nconst CONTEXTE_CR = \"note vocale d'un artisan du bâtiment, transcrite automatiquement : compte rendu de visite de chantier pour le client\";\nconst CONSIGNES_TRANSCRIPTION =\n  \"Le texte est une transcription automatique de la voix : un nom propre peut être mal orthographié ou remplacé par un homophone \" +\n  \"(par exemple « à 7 » pour « à Sète », « Mercié » pour « Mercier »). Rapproche-le de la liste fournie, mais recopie la citation \" +\n  \"telle qu'elle est écrite dans le texte.\";\n\nconst liste = v => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map(x => String(x).trim()).filter(Boolean);\n\n// Chantiers en cours -> référentiel B3 (indices : nom du client, société, ville, alias).\nfunction referentielChantiers(chantiers) {\n  return (chantiers || []).filter(c => !c.statut || c.statut === 'en cours').map(c => ({\n    id: c.chantier_id,\n    libelle: [c.client_civilite, c.client_nom, c.client_societe ? '(' + c.client_societe + ')' : '', '-', c.nom, '-', c.ville]\n      .filter(Boolean).join(' '),\n    indices: [c.client_nom, c.client_societe, c.ville, ...liste(c.alias)].filter(Boolean),\n  }));\n}\n\n// Lots d'un chantier -> référentiel B3 (le nom du lot est l'indice).\nfunction referentielLots(lots) {\n  return (lots || []).map(l => ({ id: l.lot_id, libelle: l.lot, indices: [l.lot] }));\n}\n\n// Mots donnés à Voxtral (context_bias) : mots simples, sans espace ni virgule (exigence de l'API).\nfunction motsTranscription(chantiers) {\n  const mots = new Set();\n  for (const c of chantiers || []) {\n    for (const m of [c.client_nom, c.ville, ...liste(c.alias), ...String(c.client_societe || '').split(/\\s+/)]) {\n      const mot = String(m || '').trim();\n      if (mot.length >= 3 && !/[\\s,]/.test(mot) && !/^(le|la|les|des|du|de)$/i.test(mot)) mots.add(mot);\n    }\n  }\n  return [...mots].slice(0, 100);\n}\n\nconst SCHEMA_CHANTIER = [\n  { nom: 'chantier', type: 'reference', referentiel: 'chantiers', requis: true, citation: true,\n    description: 'le chantier dont parle la note (client, ville, nom de la société ou du lieu)' },\n];\n\n// Échelle d'état parlée (validée le 2026-11-19) : les artisans disent « bien avancé » plutôt qu'un pourcentage.\n// Le pourcentage dit prime ; sinon l'avancement retenu est l'estimation de l'état (marqué « estimé »).\nconst ETATS_LOT = [\n  { valeur: 'pas commencé', quand: \"rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard\", pct: 0 },\n  { valeur: 'commencé', quand: 'travaux démarrés, « en cours », « on a attaqué », sans autre précision', pct: 25 },\n  { valeur: 'à moitié', quand: 'environ la moitié est faite', pct: 50 },\n  { valeur: 'bien avancé', quand: \"la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)\", pct: 75 },\n  { valeur: 'presque terminé', quand: 'il ne reste presque rien, « quasiment fini », « on finit demain »', pct: 90 },\n  { valeur: 'terminé', quand: 'fini, terminé, bouclé, posé, raccordé et essayé', pct: 100 },\n];\nconst PCT_ETAT = Object.fromEntries(ETATS_LOT.map(e => [e.valeur, e.pct]));\nconst GRAVITE_A_PRECISER = 'à préciser';\n\n// Avancement retenu pour un lot : pourcentage dit, sinon estimation de l'état.\nfunction avancementRetenu(a) {\n  if (a.pourcentage !== null && a.pourcentage !== undefined && a.pourcentage !== '') return { pct: Number(a.pourcentage), estime: false, etat: a.etat || '' };\n  if (a.etat && PCT_ETAT[a.etat] !== undefined) return { pct: PCT_ETAT[a.etat], estime: true, etat: a.etat };\n  return { pct: null, estime: false, etat: '' };\n}\n// Libellé d'un avancement : « terminé », « 60 % » ou « bien avancé (≈ 75 %) ».\nfunction libelleAvancement(a) {\n  const r = avancementRetenu(a);\n  if (r.pct === 100) return 'terminé';\n  if (r.pct === null) return '';\n  return r.estime ? r.etat + ' (≈ ' + r.pct + ' %)' : r.pct + ' %';\n}\n\nconst SCHEMA_DETAIL = [\n  { nom: 'date_visite', type: 'date', description: 'date de la visite si elle est dite explicitement, sinon null' },\n  { nom: 'avancements', type: 'liste', citation: true, description: 'avancement de chaque lot de travaux mentionné',\n    items: [\n      { nom: 'lot', type: 'reference', referentiel: 'lots', requis: true },\n      { nom: 'etat', type: 'enum', valeurs: ETATS_LOT.map(e => ({ valeur: e.valeur, quand: e.quand })),\n        description: \"où en est le lot, selon les mots de l'artisan\" },\n      { nom: 'pourcentage', type: 'pourcentage', description: 'seulement si un pourcentage ou une fraction chiffrée est dit, sinon null' },\n    ],\n    un_des: ['etat', 'pourcentage'] },\n  { nom: 'reserves', type: 'liste', citation: true, description: 'réserves, défauts, malfaçons ou problèmes signalés',\n    items: [\n      // Preuve souple : le lot d'une réserve est souvent sous-entendu (« carreaux fêlés » -> Carrelage) ; il est gardé,\n      // marqué `lot_deduit`. Enjeu faible (une étiquette), contrairement au chantier et aux avancements.\n      { nom: 'lot', type: 'reference', referentiel: 'lots', preuve: 'souple', description: 'lot concerné, null si aucun lot ne correspond' },\n      { nom: 'description', type: 'texte', requis: true, description: 'reformulation courte et factuelle, destinée au client' },\n      // Gravité non dite : null, la réserve est gardée « à préciser » (qualifiée ensuite dans le tableur).\n      { nom: 'gravite', type: 'enum',\n        description: \"déduite des mots de l'artisan et de la nature du défaut ; null seulement si rien ne permet de juger (réserve citée sans aucun détail)\",\n        valeurs: [\n          { valeur: 'mineure', quand: \"« petite réserve », « petit souci », « rien de grave », défaut ponctuel à reprendre (carreau fêlé, retouche) sans conséquence sur la suite\" },\n          { valeur: 'majeure', quand: \"« réserve importante », « il faut que l'expert passe », malfaçon sérieuse à traiter rapidement, sans arrêter le chantier\" },\n          { valeur: 'bloquante', quand: \"« bloquant », « on ne peut pas continuer », « non conforme » qui empêche la suite des travaux\" },\n        ] },\n    ] },\n  { nom: 'prochaines_etapes', type: 'liste', citation: true, description: 'actions prévues ensuite',\n    items: [\n      { nom: 'action', type: 'texte', requis: true, description: 'reformulation courte' },\n      { nom: 'echeance', type: 'texte', description: 'quand, tel que dit (« jeudi », « avant vendredi »), sinon null' },\n    ] },\n  { nom: 'remarques', type: 'texte', description: 'autre information utile pour le client, sinon null' },\n];\nconst CONTROLES_DETAIL = [{ nom: 'avancement_ou_reserve', type: 'un_des', champs: ['avancements', 'reserves'] }];\n\n// Avancement prévu au planning : interpolation linéaire entre date de début (0 %) et date de fin (100 %).\nfunction prevuAu(debut, fin, jour) {\n  const j = Date.parse(String(jour).slice(0, 10)), d = Date.parse(String(debut).slice(0, 10)), f = Date.parse(String(fin).slice(0, 10));\n  if (isNaN(j) || isNaN(d) || isNaN(f)) return null;\n  if (j <= d) return 0;\n  if (j >= f) return 100;\n  return Math.round((100 * (j - d)) / (f - d));\n}\n\nfunction reglesEcart(tolerance, seuilGrave) {\n  return [\n    { id: 'depassement', type: 'date_depassee', champ: 'avancement', date: 'date_fin', cible: 100, gravite: 'grave', remplace: ['retard'],\n      message: '{{libelle}} : fin prévue le {{date}}, avancement {{declare_texte}}' },\n    { id: 'retard', type: 'seuil_min', champ: 'avancement', attendu: 'prevu', tolerance: Number(tolerance),\n      paliers: [{ au_dela: Number(seuilGrave), gravite: 'grave' }, { au_dela: Number(tolerance), gravite: 'à surveiller' }],\n      message: '{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)' },\n    { id: 'baisse', type: 'baisse', champ: 'avancement', precedent: 'avancement_precedent', gravite: 'à vérifier',\n      message: '{{libelle}} : {{declare_texte}} déclaré, en baisse par rapport aux {{attendu}} % du dernier compte rendu' },\n    { id: 'reserve_bloquante', type: 'valeur_interdite', champ: 'gravite', valeurs: ['bloquante'], gravite: 'grave',\n      message: 'Réserve bloquante ({{lot_libelle}}) : {{description}}' },\n  ];\n}\n\n// Entrée de B3 - Écarts à partir du détail consolidé et des lots du chantier.\nfunction entreeEcarts(detail, lots, jour, tolerance, seuilGrave) {\n  const parId = Object.fromEntries((lots || []).map(l => [l.lot_id, l]));\n  const entites = (detail.avancements || []).map(a => {\n    const l = parId[a.lot] || {};\n    return {\n      id: a.lot, libelle: l.lot || a.lot,\n      mesures: { avancement: avancementRetenu(a).pct, declare_texte: libelleAvancement(a) },\n      attendus: { prevu: prevuAu(l.date_debut, l.date_fin, jour), date_fin: l.date_fin,\n        avancement_precedent: l.avancement === '' || l.avancement === undefined ? null : Number(l.avancement) || null },\n    };\n  });\n  const elements = (detail.reserves || []).map((r, i) => ({\n    id: 'R' + (i + 1), entite: r.lot, lot_libelle: (parId[r.lot] || {}).lot || 'sans lot', description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER,\n  }));\n  return { date_ref: String(jour).slice(0, 10), entites, elements, regles: reglesEcart(tolerance, seuilGrave), alerte_si: ['grave', 'à surveiller'] };\n}\n// ---- fin de commun/btp.js ----\n// ---- début de commun/lecture.js ----\n// Lecture du Sheet en un seul appel : le nœud HTTP « Lire le Sheet » fait un values:batchGet de tous les onglets\n// (UNFORMATTED_VALUE) ; lireOnglets() le transforme en tableaux d'objets avec leur row_number.\nfunction lireOnglets(reponse) {\n  const out = {};\n  for (const plage of (reponse && reponse.valueRanges) || []) {\n    const onglet = plage.range.split('!')[0].replace(/^'|'$/g, '');\n    const [entetes = [], ...lignes] = plage.values || [];\n    out[onglet] = lignes\n      .map((l, i) => {\n        const o = { row_number: i + 2 };\n        entetes.forEach((h, j) => { o[h] = l[j] === undefined ? '' : l[j]; });\n        return o;\n      })\n      .filter(o => entetes.some(h => o[h] !== ''));\n  }\n  out.reglages = Object.fromEntries((out['Réglages'] || []).map(r => [r.cle, String(r.valeur)]));\n  return out;\n}\n\nconst json = v => { if (!v) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };\nconst vrai = v => v === true || /^(true|vrai|oui|1)$/i.test(String(v).trim());\n// ---- fin de commun/lecture.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst s = lireOnglets($json);\nconst chantier = (s.Chantiers || []).find(c => c.chantier_id === e.chantier_id);\nif (!chantier) throw new Error('Chantier introuvable dans le Sheet : ' + e.chantier_id);\nconst lots = (s.Lots || []).filter(l => l.chantier_id === e.chantier_id);\nreturn [{\n  json: {\n    ref: e.cr_id,\n    texte: e.transcription,\n    contexte: CONTEXTE_CR + ' (chantier : ' + [chantier.client_civilite, chantier.client_nom, '-', chantier.nom, '-', chantier.ville].join(' ') + ')',\n    consignes: CONSIGNES_TRANSCRIPTION,\n    schema: SCHEMA_DETAIL,\n    referentiels: { lots: referentielLots(lots) },\n    controles: CONTROLES_DETAIL,\n  },\n}];"
+      }
+    },
+    {
+      "id": "fb26ae44-c879-5c6a-a2a2-49e37e44c6f6",
+      "name": "Consolider le détail",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] B3 - Consolider"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "439bdfdd-65eb-58fb-8c8e-a7f3d43c5825",
+      "name": "Compte rendu lisible ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.lisible }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "bd34524c-4304-58a3-a64f-17891bef4486",
+      "name": "Préparer les écarts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Entrée de B3 - Écarts : avancements déclarés face au planning du jour de la note, réserves signalées.\n// ---- début de commun/btp.js ----\n// Paramétrage BTP des sous-workflows B3. Inclus dans les nœuds Code par `// @inclure btp.js`.\n// Rien de ceci n'est dans les sous-workflows B3 : ils reçoivent ces schémas, référentiels et règles en entrée.\n\nconst CONTEXTE_CR = \"note vocale d'un artisan du bâtiment, transcrite automatiquement : compte rendu de visite de chantier pour le client\";\nconst CONSIGNES_TRANSCRIPTION =\n  \"Le texte est une transcription automatique de la voix : un nom propre peut être mal orthographié ou remplacé par un homophone \" +\n  \"(par exemple « à 7 » pour « à Sète », « Mercié » pour « Mercier »). Rapproche-le de la liste fournie, mais recopie la citation \" +\n  \"telle qu'elle est écrite dans le texte.\";\n\nconst liste = v => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map(x => String(x).trim()).filter(Boolean);\n\n// Chantiers en cours -> référentiel B3 (indices : nom du client, société, ville, alias).\nfunction referentielChantiers(chantiers) {\n  return (chantiers || []).filter(c => !c.statut || c.statut === 'en cours').map(c => ({\n    id: c.chantier_id,\n    libelle: [c.client_civilite, c.client_nom, c.client_societe ? '(' + c.client_societe + ')' : '', '-', c.nom, '-', c.ville]\n      .filter(Boolean).join(' '),\n    indices: [c.client_nom, c.client_societe, c.ville, ...liste(c.alias)].filter(Boolean),\n  }));\n}\n\n// Lots d'un chantier -> référentiel B3 (le nom du lot est l'indice).\nfunction referentielLots(lots) {\n  return (lots || []).map(l => ({ id: l.lot_id, libelle: l.lot, indices: [l.lot] }));\n}\n\n// Mots donnés à Voxtral (context_bias) : mots simples, sans espace ni virgule (exigence de l'API).\nfunction motsTranscription(chantiers) {\n  const mots = new Set();\n  for (const c of chantiers || []) {\n    for (const m of [c.client_nom, c.ville, ...liste(c.alias), ...String(c.client_societe || '').split(/\\s+/)]) {\n      const mot = String(m || '').trim();\n      if (mot.length >= 3 && !/[\\s,]/.test(mot) && !/^(le|la|les|des|du|de)$/i.test(mot)) mots.add(mot);\n    }\n  }\n  return [...mots].slice(0, 100);\n}\n\nconst SCHEMA_CHANTIER = [\n  { nom: 'chantier', type: 'reference', referentiel: 'chantiers', requis: true, citation: true,\n    description: 'le chantier dont parle la note (client, ville, nom de la société ou du lieu)' },\n];\n\n// Échelle d'état parlée (validée le 2026-11-19) : les artisans disent « bien avancé » plutôt qu'un pourcentage.\n// Le pourcentage dit prime ; sinon l'avancement retenu est l'estimation de l'état (marqué « estimé »).\nconst ETATS_LOT = [\n  { valeur: 'pas commencé', quand: \"rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard\", pct: 0 },\n  { valeur: 'commencé', quand: 'travaux démarrés, « en cours », « on a attaqué », sans autre précision', pct: 25 },\n  { valeur: 'à moitié', quand: 'environ la moitié est faite', pct: 50 },\n  { valeur: 'bien avancé', quand: \"la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)\", pct: 75 },\n  { valeur: 'presque terminé', quand: 'il ne reste presque rien, « quasiment fini », « on finit demain »', pct: 90 },\n  { valeur: 'terminé', quand: 'fini, terminé, bouclé, posé, raccordé et essayé', pct: 100 },\n];\nconst PCT_ETAT = Object.fromEntries(ETATS_LOT.map(e => [e.valeur, e.pct]));\nconst GRAVITE_A_PRECISER = 'à préciser';\n\n// Avancement retenu pour un lot : pourcentage dit, sinon estimation de l'état.\nfunction avancementRetenu(a) {\n  if (a.pourcentage !== null && a.pourcentage !== undefined && a.pourcentage !== '') return { pct: Number(a.pourcentage), estime: false, etat: a.etat || '' };\n  if (a.etat && PCT_ETAT[a.etat] !== undefined) return { pct: PCT_ETAT[a.etat], estime: true, etat: a.etat };\n  return { pct: null, estime: false, etat: '' };\n}\n// Libellé d'un avancement : « terminé », « 60 % » ou « bien avancé (≈ 75 %) ».\nfunction libelleAvancement(a) {\n  const r = avancementRetenu(a);\n  if (r.pct === 100) return 'terminé';\n  if (r.pct === null) return '';\n  return r.estime ? r.etat + ' (≈ ' + r.pct + ' %)' : r.pct + ' %';\n}\n\nconst SCHEMA_DETAIL = [\n  { nom: 'date_visite', type: 'date', description: 'date de la visite si elle est dite explicitement, sinon null' },\n  { nom: 'avancements', type: 'liste', citation: true, description: 'avancement de chaque lot de travaux mentionné',\n    items: [\n      { nom: 'lot', type: 'reference', referentiel: 'lots', requis: true },\n      { nom: 'etat', type: 'enum', valeurs: ETATS_LOT.map(e => ({ valeur: e.valeur, quand: e.quand })),\n        description: \"où en est le lot, selon les mots de l'artisan\" },\n      { nom: 'pourcentage', type: 'pourcentage', description: 'seulement si un pourcentage ou une fraction chiffrée est dit, sinon null' },\n    ],\n    un_des: ['etat', 'pourcentage'] },\n  { nom: 'reserves', type: 'liste', citation: true, description: 'réserves, défauts, malfaçons ou problèmes signalés',\n    items: [\n      // Preuve souple : le lot d'une réserve est souvent sous-entendu (« carreaux fêlés » -> Carrelage) ; il est gardé,\n      // marqué `lot_deduit`. Enjeu faible (une étiquette), contrairement au chantier et aux avancements.\n      { nom: 'lot', type: 'reference', referentiel: 'lots', preuve: 'souple', description: 'lot concerné, null si aucun lot ne correspond' },\n      { nom: 'description', type: 'texte', requis: true, description: 'reformulation courte et factuelle, destinée au client' },\n      // Gravité non dite : null, la réserve est gardée « à préciser » (qualifiée ensuite dans le tableur).\n      { nom: 'gravite', type: 'enum',\n        description: \"déduite des mots de l'artisan et de la nature du défaut ; null seulement si rien ne permet de juger (réserve citée sans aucun détail)\",\n        valeurs: [\n          { valeur: 'mineure', quand: \"« petite réserve », « petit souci », « rien de grave », défaut ponctuel à reprendre (carreau fêlé, retouche) sans conséquence sur la suite\" },\n          { valeur: 'majeure', quand: \"« réserve importante », « il faut que l'expert passe », malfaçon sérieuse à traiter rapidement, sans arrêter le chantier\" },\n          { valeur: 'bloquante', quand: \"« bloquant », « on ne peut pas continuer », « non conforme » qui empêche la suite des travaux\" },\n        ] },\n    ] },\n  { nom: 'prochaines_etapes', type: 'liste', citation: true, description: 'actions prévues ensuite',\n    items: [\n      { nom: 'action', type: 'texte', requis: true, description: 'reformulation courte' },\n      { nom: 'echeance', type: 'texte', description: 'quand, tel que dit (« jeudi », « avant vendredi »), sinon null' },\n    ] },\n  { nom: 'remarques', type: 'texte', description: 'autre information utile pour le client, sinon null' },\n];\nconst CONTROLES_DETAIL = [{ nom: 'avancement_ou_reserve', type: 'un_des', champs: ['avancements', 'reserves'] }];\n\n// Avancement prévu au planning : interpolation linéaire entre date de début (0 %) et date de fin (100 %).\nfunction prevuAu(debut, fin, jour) {\n  const j = Date.parse(String(jour).slice(0, 10)), d = Date.parse(String(debut).slice(0, 10)), f = Date.parse(String(fin).slice(0, 10));\n  if (isNaN(j) || isNaN(d) || isNaN(f)) return null;\n  if (j <= d) return 0;\n  if (j >= f) return 100;\n  return Math.round((100 * (j - d)) / (f - d));\n}\n\nfunction reglesEcart(tolerance, seuilGrave) {\n  return [\n    { id: 'depassement', type: 'date_depassee', champ: 'avancement', date: 'date_fin', cible: 100, gravite: 'grave', remplace: ['retard'],\n      message: '{{libelle}} : fin prévue le {{date}}, avancement {{declare_texte}}' },\n    { id: 'retard', type: 'seuil_min', champ: 'avancement', attendu: 'prevu', tolerance: Number(tolerance),\n      paliers: [{ au_dela: Number(seuilGrave), gravite: 'grave' }, { au_dela: Number(tolerance), gravite: 'à surveiller' }],\n      message: '{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)' },\n    { id: 'baisse', type: 'baisse', champ: 'avancement', precedent: 'avancement_precedent', gravite: 'à vérifier',\n      message: '{{libelle}} : {{declare_texte}} déclaré, en baisse par rapport aux {{attendu}} % du dernier compte rendu' },\n    { id: 'reserve_bloquante', type: 'valeur_interdite', champ: 'gravite', valeurs: ['bloquante'], gravite: 'grave',\n      message: 'Réserve bloquante ({{lot_libelle}}) : {{description}}' },\n  ];\n}\n\n// Entrée de B3 - Écarts à partir du détail consolidé et des lots du chantier.\nfunction entreeEcarts(detail, lots, jour, tolerance, seuilGrave) {\n  const parId = Object.fromEntries((lots || []).map(l => [l.lot_id, l]));\n  const entites = (detail.avancements || []).map(a => {\n    const l = parId[a.lot] || {};\n    return {\n      id: a.lot, libelle: l.lot || a.lot,\n      mesures: { avancement: avancementRetenu(a).pct, declare_texte: libelleAvancement(a) },\n      attendus: { prevu: prevuAu(l.date_debut, l.date_fin, jour), date_fin: l.date_fin,\n        avancement_precedent: l.avancement === '' || l.avancement === undefined ? null : Number(l.avancement) || null },\n    };\n  });\n  const elements = (detail.reserves || []).map((r, i) => ({\n    id: 'R' + (i + 1), entite: r.lot, lot_libelle: (parId[r.lot] || {}).lot || 'sans lot', description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER,\n  }));\n  return { date_ref: String(jour).slice(0, 10), entites, elements, regles: reglesEcart(tolerance, seuilGrave), alerte_si: ['grave', 'à surveiller'] };\n}\n// ---- fin de commun/btp.js ----\n// ---- début de commun/lecture.js ----\n// Lecture du Sheet en un seul appel : le nœud HTTP « Lire le Sheet » fait un values:batchGet de tous les onglets\n// (UNFORMATTED_VALUE) ; lireOnglets() le transforme en tableaux d'objets avec leur row_number.\nfunction lireOnglets(reponse) {\n  const out = {};\n  for (const plage of (reponse && reponse.valueRanges) || []) {\n    const onglet = plage.range.split('!')[0].replace(/^'|'$/g, '');\n    const [entetes = [], ...lignes] = plage.values || [];\n    out[onglet] = lignes\n      .map((l, i) => {\n        const o = { row_number: i + 2 };\n        entetes.forEach((h, j) => { o[h] = l[j] === undefined ? '' : l[j]; });\n        return o;\n      })\n      .filter(o => entetes.some(h => o[h] !== ''));\n  }\n  out.reglages = Object.fromEntries((out['Réglages'] || []).map(r => [r.cle, String(r.valeur)]));\n  return out;\n}\n\nconst json = v => { if (!v) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };\nconst vrai = v => v === true || /^(true|vrai|oui|1)$/i.test(String(v).trim());\n// ---- fin de commun/lecture.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst s = lireOnglets($('Lire le Sheet').first().json);\nconst lots = (s.Lots || []).filter(l => l.chantier_id === e.chantier_id);\nconst jour = $json.champs.date_visite || String(e.note_recue_le).slice(0, 10);\nreturn [{ json: { ref: e.cr_id, ...entreeEcarts($json.champs, lots, jour, s.reglages.tolerance_retard_pts || 10, s.reglages.seuil_grave_pts || 25) } }];"
+      }
+    },
+    {
+      "id": "2eb51aca-5b6b-561c-9ed6-22b56dffb482",
+      "name": "Appliquer les écarts",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] B3 - Écarts"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "26a4c9ae-c228-5413-9646-d9c2416ca67b",
+      "name": "Préparer le compte rendu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Préparer le compte rendu : photos à rattacher, contenu du PDF, décision d'envoi.\n// - Photos : celles du même chat, « en attente », reçues dans les `fenetre_photos_min` minutes avant la note.\n// - Validation avant envoi au client : réglage du chantier, ou au moins un écart « grave ».\n// - Reprise après le bouton Valider (04 : validation ou correction) : photos déjà rattachées à ce compte rendu, pas de nouvelle\n//   validation (c'est elle), version suivante si le client avait déjà reçu le compte rendu (« annule et remplace »).\n// ---- début de commun/btp.js ----\n// Paramétrage BTP des sous-workflows B3. Inclus dans les nœuds Code par `// @inclure btp.js`.\n// Rien de ceci n'est dans les sous-workflows B3 : ils reçoivent ces schémas, référentiels et règles en entrée.\n\nconst CONTEXTE_CR = \"note vocale d'un artisan du bâtiment, transcrite automatiquement : compte rendu de visite de chantier pour le client\";\nconst CONSIGNES_TRANSCRIPTION =\n  \"Le texte est une transcription automatique de la voix : un nom propre peut être mal orthographié ou remplacé par un homophone \" +\n  \"(par exemple « à 7 » pour « à Sète », « Mercié » pour « Mercier »). Rapproche-le de la liste fournie, mais recopie la citation \" +\n  \"telle qu'elle est écrite dans le texte.\";\n\nconst liste = v => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map(x => String(x).trim()).filter(Boolean);\n\n// Chantiers en cours -> référentiel B3 (indices : nom du client, société, ville, alias).\nfunction referentielChantiers(chantiers) {\n  return (chantiers || []).filter(c => !c.statut || c.statut === 'en cours').map(c => ({\n    id: c.chantier_id,\n    libelle: [c.client_civilite, c.client_nom, c.client_societe ? '(' + c.client_societe + ')' : '', '-', c.nom, '-', c.ville]\n      .filter(Boolean).join(' '),\n    indices: [c.client_nom, c.client_societe, c.ville, ...liste(c.alias)].filter(Boolean),\n  }));\n}\n\n// Lots d'un chantier -> référentiel B3 (le nom du lot est l'indice).\nfunction referentielLots(lots) {\n  return (lots || []).map(l => ({ id: l.lot_id, libelle: l.lot, indices: [l.lot] }));\n}\n\n// Mots donnés à Voxtral (context_bias) : mots simples, sans espace ni virgule (exigence de l'API).\nfunction motsTranscription(chantiers) {\n  const mots = new Set();\n  for (const c of chantiers || []) {\n    for (const m of [c.client_nom, c.ville, ...liste(c.alias), ...String(c.client_societe || '').split(/\\s+/)]) {\n      const mot = String(m || '').trim();\n      if (mot.length >= 3 && !/[\\s,]/.test(mot) && !/^(le|la|les|des|du|de)$/i.test(mot)) mots.add(mot);\n    }\n  }\n  return [...mots].slice(0, 100);\n}\n\nconst SCHEMA_CHANTIER = [\n  { nom: 'chantier', type: 'reference', referentiel: 'chantiers', requis: true, citation: true,\n    description: 'le chantier dont parle la note (client, ville, nom de la société ou du lieu)' },\n];\n\n// Échelle d'état parlée (validée le 2026-11-19) : les artisans disent « bien avancé » plutôt qu'un pourcentage.\n// Le pourcentage dit prime ; sinon l'avancement retenu est l'estimation de l'état (marqué « estimé »).\nconst ETATS_LOT = [\n  { valeur: 'pas commencé', quand: \"rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard\", pct: 0 },\n  { valeur: 'commencé', quand: 'travaux démarrés, « en cours », « on a attaqué », sans autre précision', pct: 25 },\n  { valeur: 'à moitié', quand: 'environ la moitié est faite', pct: 50 },\n  { valeur: 'bien avancé', quand: \"la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)\", pct: 75 },\n  { valeur: 'presque terminé', quand: 'il ne reste presque rien, « quasiment fini », « on finit demain »', pct: 90 },\n  { valeur: 'terminé', quand: 'fini, terminé, bouclé, posé, raccordé et essayé', pct: 100 },\n];\nconst PCT_ETAT = Object.fromEntries(ETATS_LOT.map(e => [e.valeur, e.pct]));\nconst GRAVITE_A_PRECISER = 'à préciser';\n\n// Avancement retenu pour un lot : pourcentage dit, sinon estimation de l'état.\nfunction avancementRetenu(a) {\n  if (a.pourcentage !== null && a.pourcentage !== undefined && a.pourcentage !== '') return { pct: Number(a.pourcentage), estime: false, etat: a.etat || '' };\n  if (a.etat && PCT_ETAT[a.etat] !== undefined) return { pct: PCT_ETAT[a.etat], estime: true, etat: a.etat };\n  return { pct: null, estime: false, etat: '' };\n}\n// Libellé d'un avancement : « terminé », « 60 % » ou « bien avancé (≈ 75 %) ».\nfunction libelleAvancement(a) {\n  const r = avancementRetenu(a);\n  if (r.pct === 100) return 'terminé';\n  if (r.pct === null) return '';\n  return r.estime ? r.etat + ' (≈ ' + r.pct + ' %)' : r.pct + ' %';\n}\n\nconst SCHEMA_DETAIL = [\n  { nom: 'date_visite', type: 'date', description: 'date de la visite si elle est dite explicitement, sinon null' },\n  { nom: 'avancements', type: 'liste', citation: true, description: 'avancement de chaque lot de travaux mentionné',\n    items: [\n      { nom: 'lot', type: 'reference', referentiel: 'lots', requis: true },\n      { nom: 'etat', type: 'enum', valeurs: ETATS_LOT.map(e => ({ valeur: e.valeur, quand: e.quand })),\n        description: \"où en est le lot, selon les mots de l'artisan\" },\n      { nom: 'pourcentage', type: 'pourcentage', description: 'seulement si un pourcentage ou une fraction chiffrée est dit, sinon null' },\n    ],\n    un_des: ['etat', 'pourcentage'] },\n  { nom: 'reserves', type: 'liste', citation: true, description: 'réserves, défauts, malfaçons ou problèmes signalés',\n    items: [\n      // Preuve souple : le lot d'une réserve est souvent sous-entendu (« carreaux fêlés » -> Carrelage) ; il est gardé,\n      // marqué `lot_deduit`. Enjeu faible (une étiquette), contrairement au chantier et aux avancements.\n      { nom: 'lot', type: 'reference', referentiel: 'lots', preuve: 'souple', description: 'lot concerné, null si aucun lot ne correspond' },\n      { nom: 'description', type: 'texte', requis: true, description: 'reformulation courte et factuelle, destinée au client' },\n      // Gravité non dite : null, la réserve est gardée « à préciser » (qualifiée ensuite dans le tableur).\n      { nom: 'gravite', type: 'enum',\n        description: \"déduite des mots de l'artisan et de la nature du défaut ; null seulement si rien ne permet de juger (réserve citée sans aucun détail)\",\n        valeurs: [\n          { valeur: 'mineure', quand: \"« petite réserve », « petit souci », « rien de grave », défaut ponctuel à reprendre (carreau fêlé, retouche) sans conséquence sur la suite\" },\n          { valeur: 'majeure', quand: \"« réserve importante », « il faut que l'expert passe », malfaçon sérieuse à traiter rapidement, sans arrêter le chantier\" },\n          { valeur: 'bloquante', quand: \"« bloquant », « on ne peut pas continuer », « non conforme » qui empêche la suite des travaux\" },\n        ] },\n    ] },\n  { nom: 'prochaines_etapes', type: 'liste', citation: true, description: 'actions prévues ensuite',\n    items: [\n      { nom: 'action', type: 'texte', requis: true, description: 'reformulation courte' },\n      { nom: 'echeance', type: 'texte', description: 'quand, tel que dit (« jeudi », « avant vendredi »), sinon null' },\n    ] },\n  { nom: 'remarques', type: 'texte', description: 'autre information utile pour le client, sinon null' },\n];\nconst CONTROLES_DETAIL = [{ nom: 'avancement_ou_reserve', type: 'un_des', champs: ['avancements', 'reserves'] }];\n\n// Avancement prévu au planning : interpolation linéaire entre date de début (0 %) et date de fin (100 %).\nfunction prevuAu(debut, fin, jour) {\n  const j = Date.parse(String(jour).slice(0, 10)), d = Date.parse(String(debut).slice(0, 10)), f = Date.parse(String(fin).slice(0, 10));\n  if (isNaN(j) || isNaN(d) || isNaN(f)) return null;\n  if (j <= d) return 0;\n  if (j >= f) return 100;\n  return Math.round((100 * (j - d)) / (f - d));\n}\n\nfunction reglesEcart(tolerance, seuilGrave) {\n  return [\n    { id: 'depassement', type: 'date_depassee', champ: 'avancement', date: 'date_fin', cible: 100, gravite: 'grave', remplace: ['retard'],\n      message: '{{libelle}} : fin prévue le {{date}}, avancement {{declare_texte}}' },\n    { id: 'retard', type: 'seuil_min', champ: 'avancement', attendu: 'prevu', tolerance: Number(tolerance),\n      paliers: [{ au_dela: Number(seuilGrave), gravite: 'grave' }, { au_dela: Number(tolerance), gravite: 'à surveiller' }],\n      message: '{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)' },\n    { id: 'baisse', type: 'baisse', champ: 'avancement', precedent: 'avancement_precedent', gravite: 'à vérifier',\n      message: '{{libelle}} : {{declare_texte}} déclaré, en baisse par rapport aux {{attendu}} % du dernier compte rendu' },\n    { id: 'reserve_bloquante', type: 'valeur_interdite', champ: 'gravite', valeurs: ['bloquante'], gravite: 'grave',\n      message: 'Réserve bloquante ({{lot_libelle}}) : {{description}}' },\n  ];\n}\n\n// Entrée de B3 - Écarts à partir du détail consolidé et des lots du chantier.\nfunction entreeEcarts(detail, lots, jour, tolerance, seuilGrave) {\n  const parId = Object.fromEntries((lots || []).map(l => [l.lot_id, l]));\n  const entites = (detail.avancements || []).map(a => {\n    const l = parId[a.lot] || {};\n    return {\n      id: a.lot, libelle: l.lot || a.lot,\n      mesures: { avancement: avancementRetenu(a).pct, declare_texte: libelleAvancement(a) },\n      attendus: { prevu: prevuAu(l.date_debut, l.date_fin, jour), date_fin: l.date_fin,\n        avancement_precedent: l.avancement === '' || l.avancement === undefined ? null : Number(l.avancement) || null },\n    };\n  });\n  const elements = (detail.reserves || []).map((r, i) => ({\n    id: 'R' + (i + 1), entite: r.lot, lot_libelle: (parId[r.lot] || {}).lot || 'sans lot', description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER,\n  }));\n  return { date_ref: String(jour).slice(0, 10), entites, elements, regles: reglesEcart(tolerance, seuilGrave), alerte_si: ['grave', 'à surveiller'] };\n}\n// ---- fin de commun/btp.js ----\n// ---- début de commun/lecture.js ----\n// Lecture du Sheet en un seul appel : le nœud HTTP « Lire le Sheet » fait un values:batchGet de tous les onglets\n// (UNFORMATTED_VALUE) ; lireOnglets() le transforme en tableaux d'objets avec leur row_number.\nfunction lireOnglets(reponse) {\n  const out = {};\n  for (const plage of (reponse && reponse.valueRanges) || []) {\n    const onglet = plage.range.split('!')[0].replace(/^'|'$/g, '');\n    const [entetes = [], ...lignes] = plage.values || [];\n    out[onglet] = lignes\n      .map((l, i) => {\n        const o = { row_number: i + 2 };\n        entetes.forEach((h, j) => { o[h] = l[j] === undefined ? '' : l[j]; });\n        return o;\n      })\n      .filter(o => entetes.some(h => o[h] !== ''));\n  }\n  out.reglages = Object.fromEntries((out['Réglages'] || []).map(r => [r.cle, String(r.valeur)]));\n  return out;\n}\n\nconst json = v => { if (!v) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };\nconst vrai = v => v === true || /^(true|vrai|oui|1)$/i.test(String(v).trim());\n// ---- fin de commun/lecture.js ----\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst s = lireOnglets($('Lire le Sheet').first().json);\nconst R = s.reglages;\nconst detail = $('Détail retenu').first().json;\nconst ecarts = $('Appliquer les écarts').first().json;\nconst chantier = s.Chantiers.find(c => c.chantier_id === e.chantier_id);\nconst lots = s.Lots.filter(l => l.chantier_id === e.chantier_id);\nconst parLot = Object.fromEntries(lots.map(l => [l.lot_id, l]));\nconst jour = detail.champs.date_visite || String(e.note_recue_le).slice(0, 10);\n\nconst tNote = Date.parse(e.note_recue_le);\nconst fenetre = Number(R.fenetre_photos_min || 30) * 60000;\nconst photos = (s.Photos || [])\n  .filter(p => e.reprise ? p.cr_id === e.cr_id\n    : String(p.chat_id) === String(e.chat_id) && p.statut === 'en attente' && Date.parse(p.recu_le) >= tNote - fenetre && Date.parse(p.recu_le) <= tNote + 5000)\n  .sort((a, b) => Date.parse(a.recu_le) - Date.parse(b.recu_le))\n  .slice(0, 12)\n  .map(p => ({ photo_id: p.photo_id, row_number: p.row_number, drive_id: p.drive_id, nom_fichier: p.nom_fichier, legende: p.legende || '' }));\n\nconst graves = (ecarts.ecarts || []).filter(k => k.gravite === 'grave');\nconst parReglage = vrai(chantier.validation_requise);\nconst validation = !e.reprise && (parReglage || graves.length > 0);\nconst raison = graves.length ? 'écart grave : ' + graves.map(k => k.message).join(' ; ') : parReglage ? 'validation demandée pour ce chantier' : '';\n\nconst nomLot = id => (id && parLot[id] ? parLot[id].lot : '');\nconst compte_rendu = {\n  cr_id: e.cr_id,\n  version: Number(e.version) || 1,\n  date_visite: jour,\n  entreprise: { nom: R.entreprise_nom || '', artisan: R.entreprise_artisan || '', adresse: R.entreprise_adresse || '',\n    telephone: R.entreprise_telephone || '', email: R.entreprise_email || '' },\n  chantier: { chantier_id: chantier.chantier_id, nom: chantier.nom, client_civilite: chantier.client_civilite || '',\n    client_nom: chantier.client_nom, client_societe: chantier.client_societe || '', adresse: chantier.adresse || '',\n    code_postal: String(chantier.code_postal || ''), ville: chantier.ville || '' },\n  avancements: (detail.champs.avancements || []).map(a => {\n    const r = avancementRetenu(a);\n    return { lot: nomLot(a.lot) || a.lot, pourcentage: r.pct, etat: r.estime ? r.etat : '', estime: r.estime };\n  }).filter(a => a.pourcentage !== null),\n  reserves: (detail.champs.reserves || []).map(r => ({ lot: nomLot(r.lot), description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER })),\n  prochaines_etapes: (detail.champs.prochaines_etapes || []).map(x => ({ action: x.action, echeance: x.echeance || '' })),\n  remarques: detail.champs.remarques || '',\n  photos: photos.map(p => ({ fichier: p.nom_fichier, legende: p.legende })),\n};\n\nreturn [{\n  json: {\n    cr_id: e.cr_id,\n    jour,\n    compte_rendu,\n    photos,\n    validation,\n    raison,\n    url_gotenberg: (R.url_gotenberg || 'http://gotenberg:3000').replace(/\\/$/, ''),\n    nom_pdf: jour + '_' + chantier.chantier_id + '_' + e.cr_id + (Number(e.version) > 1 ? '-v' + e.version : '') + '.pdf',\n    reprise: !!e.reprise,\n    version: Number(e.version) || 1,\n    dossier_drive_id: chantier.dossier_drive_id,\n    client: { email: chantier.client_email, appel: [chantier.client_civilite, chantier.client_nom].filter(Boolean).join(' '), chantier: chantier.nom },\n    lots: lots.map(l => ({ lot_id: l.lot_id, lot: l.lot, row_number: l.row_number, date_debut: l.date_debut, date_fin: l.date_fin })),\n    expediteur: R.expediteur,\n    reply_to: R.reply_to,\n    conducteur_email: R.conducteur_email,\n    valideur_chat_id: String(R.conducteur_chat_id || e.chat_id),\n    artisan: R.entreprise_artisan,\n    entreprise: R.entreprise_nom,\n    structure_le: horodatage(),\n  },\n}];"
+      }
+    },
+    {
+      "id": "ad6c363a-817e-5c83-b858-d19176bf5800",
+      "name": "Des photos ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.photos.length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e0f10a0b-2514-5b15-bdc4-f2689e8abc4d",
+      "name": "Une ligne par photo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return $('Préparer le compte rendu').first().json.photos.map(p => ({ json: p }));"
+      }
+    },
+    {
+      "id": "cbea0657-8224-5e65-ac9a-014ac293be9d",
+      "name": "Télécharger les photos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2240,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.drive_id }}?alt=media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 6,
+              "batchInterval": 0
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b465e342-7bf7-5d3a-8804-df0badd3d51e",
+      "name": "Assembler la demande PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Assembler la page HTML du compte rendu, photos comprises (intégrées en base64), pour Gotenberg.\n// Ce nœud reçoit soit les photos téléchargées de Drive (une par item, dans l'ordre de `photos`), soit rien (aucune photo).\n// Le gabarit (mise en page, couleurs, textes fixes) est la fonction gabaritPdf() plus bas : c'est là qu'on le personnalise.\n// ---- début de commun/gabarit-pdf.js ----\n// Gabarit HTML du compte rendu de chantier, converti en PDF par Gotenberg (Chromium).\n// Personnalisez ici les couleurs (variables CSS de :root, --accent en premier), les textes fixes et la mention de bas de page.\n// gabaritPdf(cr, photos) : cr = compte rendu préparé par « Préparer le compte rendu » ; photos = [{ src: 'data:image/jpeg;base64,…', legende }].\nconst MOIS_PDF = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];\nfunction dateLongue(iso) {\n  const [a, m, j] = String(iso).slice(0, 10).split('-').map(Number);\n  return j + (j === 1 ? 'er' : '') + ' ' + MOIS_PDF[m - 1] + ' ' + a;\n}\nfunction echapper(v) {\n  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n}\nfunction gabaritPdf(cr, photos) {\n  const h = echapper;\n  const e = cr.entreprise, c = cr.chantier;\n  const date = dateLongue(cr.date_visite);\n  const remplace = cr.version > 1;\n  const majuscule = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;\n  const pied = h(e.nom) + ' · Compte rendu ' + h(cr.cr_id) + (remplace ? ' (version ' + cr.version + ')' : '');\n  const coordonnees = [e.artisan, e.adresse, e.telephone, e.email].filter(Boolean).map(h).join(' · ');\n\n  const lots = cr.avancements.length\n    ? '<table class=\"lots\">' + cr.avancements.map(a => {\n        const fini = a.pourcentage === 100;\n        const libelle = fini ? 'Terminé' : (a.estime && a.etat ? majuscule(a.etat) : a.pourcentage + ' %');\n        return '<tr><td class=\"lot\">' + h(a.lot) + '</td><td><div class=\"barre\"><span class=\"' + (fini ? 'fini' : '') + '\" style=\"width: ' +\n          Number(a.pourcentage) + '%\"></span></div></td><td class=\"pct\">' + h(libelle) + '</td></tr>';\n      }).join('') + '</table>'\n    : '<p class=\"vide\">Aucun avancement signalé lors de cette visite.</p>';\n\n  const reserves = cr.reserves.length\n    ? cr.reserves.map(r => '<div class=\"reserve\"><span class=\"badge ' + (r.gravite === 'à préciser' ? 'a-preciser' : h(r.gravite)) + '\">' + h(r.gravite) +\n        '</span><div>' + h(r.description) + (r.lot ? ' <span class=\"lot\">· ' + h(r.lot) + '</span>' : '') + '</div></div>').join('')\n    : '<p class=\"vide\">Aucune réserve.</p>';\n\n  const etapes = cr.prochaines_etapes.length\n    ? '<ul class=\"etapes\">' + cr.prochaines_etapes.map(x => '<li>' + h(x.action) + (x.echeance ? ' <span class=\"quand\">· ' + h(x.echeance) + '</span>' : '') + '</li>').join('') + '</ul>'\n    : '<p class=\"vide\">Aucune étape annoncée.</p>';\n\n  const galerie = photos.length\n    ? '<h2>Photos</h2><div class=\"photos\">' + photos.map(p => '<figure><img src=\"' + p.src + '\" alt=\"\">' + (p.legende ? '<figcaption>' + h(p.legende) + '</figcaption>' : '') + '</figure>').join('') + '</div>'\n    : '';\n\n  return `<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<title>Compte rendu ${h(cr.cr_id)} - ${h(c.nom)}</title>\n<style>\n  @page {\n    size: A4;\n    margin: 16mm 15mm 18mm 15mm;\n    @bottom-left { content: \"${pied.replace(/\"/g, '')}\"; font: 7.5pt Arial, sans-serif; color: #7b8794; }\n    @bottom-right { content: \"Page \" counter(page) \" / \" counter(pages); font: 7.5pt Arial, sans-serif; color: #7b8794; }\n  }\n  :root { --encre: #1f2933; --gris: #616e7c; --trait: #d9dee4; --fond: #f4f6f8; --accent: #e8590c; --vert: #2f9e44; --orange: #f08c00; --rouge: #c92a2a; }\n  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }\n  body { font: 9.5pt/1.45 Arial, \"Liberation Sans\", sans-serif; color: var(--encre); margin: 0; }\n  h1, h2 { margin: 0; }\n  .entete { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid var(--accent); padding-bottom: 8px; }\n  .entreprise { font-size: 13pt; font-weight: 700; letter-spacing: .2px; }\n  .entreprise small { display: block; font-size: 8pt; font-weight: 400; color: var(--gris); margin-top: 2px; }\n  .reference { text-align: right; font-size: 8pt; color: var(--gris); }\n  .reference strong { display: block; font-size: 10pt; color: var(--encre); }\n  .titre { margin: 14px 0 4px; font-size: 17pt; font-weight: 700; }\n  .sous-titre { color: var(--gris); font-size: 10pt; margin-bottom: 12px; }\n  .remplace { border: 1px solid var(--accent); color: var(--accent); background: #fff4ec; padding: 5px 9px; border-radius: 4px; font-size: 8.5pt; font-weight: 700; margin-bottom: 10px; display: inline-block; }\n  .chantier { display: flex; gap: 10px; margin-bottom: 14px; }\n  .bloc { flex: 1; background: var(--fond); border-radius: 6px; padding: 8px 11px; }\n  .bloc .etiquette { font-size: 7pt; text-transform: uppercase; letter-spacing: .8px; color: var(--gris); margin-bottom: 2px; }\n  .bloc .valeur { font-weight: 700; }\n  h2 { font-size: 10.5pt; text-transform: uppercase; letter-spacing: .9px; color: var(--accent); margin: 16px 0 7px; border-bottom: 1px solid var(--trait); padding-bottom: 3px; }\n  table.lots { width: 100%; border-collapse: collapse; }\n  table.lots td { padding: 5px 0; border-bottom: 1px solid var(--trait); vertical-align: middle; }\n  table.lots td.lot { width: 32%; font-weight: 700; }\n  table.lots td.pct { width: 12%; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }\n  .barre { height: 9px; background: #e4e8ec; border-radius: 5px; overflow: hidden; margin: 0 10px; }\n  .barre span { display: block; height: 100%; background: var(--accent); border-radius: 5px; }\n  .barre span.fini { background: var(--vert); }\n  .reserve { display: flex; gap: 9px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--trait); break-inside: avoid; }\n  .badge { flex: none; font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #fff; padding: 2px 6px; border-radius: 3px; margin-top: 1px; }\n  .badge.mineure { background: var(--vert); }\n  .badge.majeure { background: var(--orange); }\n  .badge.bloquante { background: var(--rouge); }\n  .badge.a-preciser { background: #8a96a3; }\n  .reserve .lot { color: var(--gris); font-size: 8.5pt; }\n  ul.etapes { margin: 0; padding-left: 16px; }\n  ul.etapes li { margin: 3px 0; }\n  ul.etapes .quand { color: var(--gris); }\n  .vide { color: var(--gris); font-style: italic; }\n  .photos { display: flex; flex-wrap: wrap; gap: 8px; }\n  figure { width: calc(50% - 4px); margin: 0; break-inside: avoid; }\n  figure img { width: 100%; height: 62mm; object-fit: cover; border-radius: 4px; display: block; }\n  figcaption { font-size: 8pt; color: var(--gris); margin-top: 3px; }\n  .mention { margin-top: 18px; font-size: 7.5pt; color: var(--gris); border-top: 1px solid var(--trait); padding-top: 6px; }\n</style>\n</head>\n<body>\n  <div class=\"entete\">\n    <div class=\"entreprise\">${h(e.nom)}<small>${coordonnees}</small></div>\n    <div class=\"reference\"><strong>${h(cr.cr_id)}</strong>Compte rendu du ${date}</div>\n  </div>\n  <div class=\"titre\">Compte rendu de visite de chantier</div>\n  <div class=\"sous-titre\">${h(c.nom)}</div>\n  ${remplace ? '<div class=\"remplace\">Version ' + cr.version + ' : annule et remplace la version précédente</div>' : ''}\n  <div class=\"chantier\">\n    <div class=\"bloc\"><div class=\"etiquette\">Client</div><div class=\"valeur\">${h(c.client_civilite)} ${h(c.client_nom)}</div>${c.client_societe ? '<div>' + h(c.client_societe) + '</div>' : ''}</div>\n    <div class=\"bloc\"><div class=\"etiquette\">Adresse du chantier</div><div class=\"valeur\">${h(c.adresse)}</div><div>${h(c.code_postal)} ${h(c.ville)}</div></div>\n    <div class=\"bloc\"><div class=\"etiquette\">Visite</div><div class=\"valeur\">${date}</div><div>${h(e.artisan)}</div></div>\n  </div>\n  <h2>Avancement par lot</h2>\n  ${lots}\n  <h2>Réserves</h2>\n  ${reserves}\n  <h2>Prochaines étapes</h2>\n  ${etapes}\n  ${cr.remarques ? '<h2>Remarques</h2><p>' + h(cr.remarques) + '</p>' : ''}\n  ${galerie}\n  <div class=\"mention\">Compte rendu établi à partir de la note vocale de ${h(e.artisan || e.nom)} lors de la visite. Pour toute question, répondez simplement à l'e-mail qui accompagne ce document.</div>\n</body>\n</html>`;\n}\n// ---- fin de commun/gabarit-pdf.js ----\nconst p = $('Préparer le compte rendu').first().json;\nconst photos = [];\nif ($('Télécharger les photos').isExecuted) {\n  const items = $input.all();\n  for (let i = 0; i < items.length; i++) {\n    if (!items[i].binary || !items[i].binary.data) continue;\n    const contenu = await this.helpers.getBinaryDataBuffer(i, 'data');\n    const type = items[i].binary.data.mimeType && items[i].binary.data.mimeType.startsWith('image/') ? items[i].binary.data.mimeType : 'image/jpeg';\n    photos.push({ src: 'data:' + type + ';base64,' + contenu.toString('base64'), legende: p.photos[i].legende || '' });\n  }\n}\nconst html = gabaritPdf(p.compte_rendu, photos);\n// Gotenberg exige un fichier nommé index.html.\nconst fichier = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nreturn [{ json: { photos: photos.length }, binary: { html: fichier } }];"
+      }
+    },
+    {
+      "id": "95cc89f4-5fa8-5838-a54b-4d21f4762a18",
+      "name": "Note illisible",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        560
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Note illisible (ni avancement ni réserve reconnus) : le compte rendu n'est pas produit, l'artisan est invité à redicter.\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst d = $json;\nconst ligne = {\n  cr_id: e.cr_id, chantier_id: e.chantier_id, version: 1, statut: 'illisible', chat_id: String(e.chat_id), message_id: e.message_id,\n  source: e.source, note_recue_le: e.note_recue_le, duree_audio_s: e.duree_audio_s, audio_drive_id: e.audio_drive_id,\n  transcription: e.transcription, champs: d.champs, citations: d.citations, controles: d.controles, confiance: d.confiance,\n  transcrit_le: e.transcrit_le, structure_le: horodatage(), erreur: 'aucun avancement ni réserve reconnu',\n};\nconst ecriture = e.cr_row_number\n  ? { updates: [{ onglet: 'Comptes rendus', row_number: e.cr_row_number, champs: ligne }] }\n  : { appends: { 'Comptes rendus': [ligne] } };\nreturn [{\n  json: {\n    ...ecriture,\n    chat_id: e.chat_id,\n    telegram: \"🤔 Je n'ai reconnu ni avancement ni réserve dans cette note.\\nPouvez-vous la redicter en disant où en est chaque lot (par exemple « l'électricité est bien avancée, le carrelage est commencé, la plomberie est terminée ») ? Rien n'a été envoyé au client.\",\n  },\n}];"
+      }
+    },
+    {
+      "id": "d5070b11-931f-50e5-a878-7640e8ac79d8",
+      "name": "Écrire (illisible)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        560
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] Outil - Écrire dans le Sheet"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "82241e02-b419-5e81-ae3c-256eec9356f0",
+      "name": "Demander de redicter",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        560
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Note illisible').first().json.chat_id }}",
+        "text": "={{ $('Note illisible').first().json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "d0b391be-a4e5-50aa-9ea2-07e3c7eeb6c9",
+      "name": "Fabriquer le PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2688,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Préparer le compte rendu').first().json.url_gotenberg }}/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "html"
+            },
+            {
+              "name": "preferCssPageSize",
+              "value": "true"
+            },
+            {
+              "name": "printBackground",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "7dafcd4e-eea4-5766-a433-580c7b315fb3",
+      "name": "Préparer les envois",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Préparer l'envoi au client : e-mail (B3 - Notifier) avec le PDF en pièce jointe, ou mise en attente de validation.\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst p = $('Préparer le compte rendu').first().json;\nconst pdf = $('Fabriquer le PDF').first().binary.data;\nconst cr = p.compte_rendu;\n\nconst lignes = [];\nif (cr.avancements.length) lignes.push('- Avancement : ' + cr.avancements.map(a => a.lot + ' ' + (a.pourcentage === 100 ? 'terminé' : a.estime ? a.etat : a.pourcentage + ' %')).join(', '));\nif (cr.reserves.length) lignes.push('- ' + cr.reserves.length + (cr.reserves.length > 1 ? ' réserves' : ' réserve') + ' : ' + cr.reserves.map(r => r.description).join(' ; '));\nif (cr.prochaines_etapes.length) lignes.push('- Prochaine étape : ' + cr.prochaines_etapes[0].action + (cr.prochaines_etapes[0].echeance ? ' (' + cr.prochaines_etapes[0].echeance + ')' : ''));\n\nreturn [{\n  json: {\n    envoyer: !p.validation,\n    ref: p.cr_id,\n    canal: 'email',\n    destinataire: p.client.email,\n    expediteur: p.expediteur,\n    reply_to: p.reply_to,\n    sujet: 'Compte rendu de chantier du {{date}} - {{chantier}}' + (p.version > 1 ? ' (version ' + p.version + ', annule et remplace)' : ''),\n    modele: 'Bonjour {{appel}},\\n\\nVous trouverez ci-joint le compte rendu de la visite du {{date}} sur votre chantier ({{chantier}}).\\n\\n**En bref**\\n{{resume}}\\n\\nJe reste à votre disposition pour toute question : il suffit de répondre à cet e-mail.\\n\\n{{artisan}}\\n{{entreprise}}',\n    variables: { appel: p.client.appel, date: p.jour.split('-').reverse().join('/'),\n      chantier: p.client.chantier, resume: lignes.join('\\n') || '- Visite sans changement notable.', artisan: p.artisan, entreprise: p.entreprise },\n    pdf_le: horodatage(),\n  },\n  binary: { piece_jointe: { ...pdf, fileName: p.nom_pdf } },\n}];"
+      }
+    },
+    {
+      "id": "06ba1e71-71a8-5b11-87c6-4ace58b90022",
+      "name": "Envoyer au client ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3136,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.envoyer }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "cf02f137-953d-5b53-83e9-cdf4989a4a40",
+      "name": "Envoyer au client",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3360,
+        200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] B3 - Notifier"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "dc7f9ce1-64d4-5776-957d-604984ad9a4f",
+      "name": "Annonce",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3584,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Annonce, juste après l'envoi au client (avant l'archivage Drive et les écritures) : statut, délai de preuve,\n// message à l'artisan et alerte au conducteur de travaux.\n// Délai de preuve : envoi de l'e-mail au client − réception de la note ; non mesuré si le compte rendu attend une validation.\nconst e = $('Compte rendu demandé').first().json;\nconst p = $('Préparer le compte rendu').first().json;\nconst ecarts = $('Appliquer les écarts').first().json;\nconst envoi = $('Envoyer au client').isExecuted ? $('Envoyer au client').first().json : null;\n\nconst envoye = !!envoi && envoi.statut === 'envoyé';\nconst statut = p.validation ? 'à valider' : envoye ? 'envoyé' : 'erreur envoi';\nconst envoyeLe = envoye ? envoi.envoye_le : '';\nconst delai = envoye ? Math.round((Date.parse(envoyeLe) - Date.parse(e.note_recue_le)) / 1000) : '';\nconst erreur = envoi && !envoye ? (envoi.erreurs || []).join(' ; ') : '';\n// Reprise après le bouton Valider : l'alerte est déjà partie à la première lecture.\nconst alertables = !p.reprise && ecarts.alerte ? (ecarts.ecarts || []).filter(k => ['grave', 'à surveiller'].includes(k.gravite)) : [];\n\n// Message à l'artisan (Telegram, parse_mode HTML).\nconst h = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst bilan = p.compte_rendu.avancements.length + ' lot(s) · ' + p.compte_rendu.reserves.length + ' réserve(s) · ' + p.photos.length + ' photo(s)';\nlet telegram;\nif (statut === 'envoyé' && p.reprise) {\n  telegram = '✅ <b>Compte rendu validé et envoyé</b> à ' + h(p.client.appel) + (p.version > 1 ? ' (version ' + p.version + ', annule et remplace)' : '') + '\\n📄 ' + e.cr_id + ' · ' + bilan;\n} else if (statut === 'envoyé') {\n  telegram = '✅ <b>Compte rendu envoyé</b> à ' + h(p.client.appel) + ' en <b>' + delai + ' s</b>\\n📄 ' + e.cr_id + ' · ' + bilan;\n} else if (statut === 'à valider') {\n  telegram = '⏸️ <b>Compte rendu prêt, en attente de validation</b>\\n' + h(p.raison) + '\\nRien n\\'est parti au client.\\n📄 ' + e.cr_id + ' · ' + bilan;\n} else {\n  telegram = '❌ <b>Le compte rendu n\\'a pas pu être envoyé</b> : ' + h(erreur || 'erreur inconnue') + '\\n📄 ' + e.cr_id;\n}\nif (alertables.length) telegram += '\\n⚠️ Alerte envoyée au conducteur de travaux (' + alertables.length + ' écart(s)).';\n\nconst alerte = alertables.length ? {\n  ref: e.cr_id, canal: 'email', destinataire: p.conducteur_email, expediteur: p.expediteur, reply_to: p.reply_to,\n  sujet: 'Alerte chantier {{client}} : {{nombre}} écart(s)',\n  modele: 'Compte rendu {{cr}} du {{date}} - {{chantier}} ({{client}})\\n\\n{{ecarts}}\\n\\nStatut du compte rendu : **{{statut}}**.\\n\\nNote dictée : « {{transcription}} »',\n  variables: { client: p.client.appel, nombre: alertables.length, cr: e.cr_id, date: p.jour.split('-').reverse().join('/'), chantier: p.client.chantier,\n    ecarts: alertables.map(k => '- [' + k.gravite + '] ' + k.message).join('\\n'), statut, transcription: e.transcription },\n} : null;\n\n// Compte rendu « à valider » : bouton envoyé au valideur (réglage conducteur_chat_id, sinon l'artisan), après les écritures du Sheet.\nconst validation = statut === 'à valider' ? {\n  chat_id: p.valideur_chat_id,\n  texte: '🔎 <b>' + h(e.cr_id) + ' à valider</b> · ' + h(p.client.appel) + ' (' + h(p.client.chantier) + ')\\n' + h(p.raison) +\n    '\\n\\nSi besoin, corrigez dans le Google Sheet les lignes de ' + h(e.cr_id) + ' (onglets Avancements et Réserves), puis validez.',\n  data: 'valider|' + e.cr_id,\n} : null;\nreturn [{ json: { statut, envoye_le: envoyeLe, delai_s: delai, erreur, telegram, chat_id: e.chat_id, alerte, alertables, validation } }];"
+      }
+    },
+    {
+      "id": "fd4696d6-e8ca-502e-ba3b-025019cf270d",
+      "name": "Annoncer à l'artisan",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5376,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Annonce').first().json.chat_id }}",
+        "text": "={{ $('Annonce').first().json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "9fe3491e-3fd3-583d-938d-807b4a623db7",
+      "name": "Alerte ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5600,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$('Annonce').first().json.alerte }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "b7508ef1-7704-559b-87ba-503a88e1ebd4",
+      "name": "Préparer l'alerte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5824,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: $('Annonce').first().json.alerte }];"
+      }
+    },
+    {
+      "id": "8805f1fe-72dc-529a-8667-601a33473664",
+      "name": "Alerter le conducteur",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        6048,
+        200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] B3 - Notifier"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "21eb1ae4-7964-5110-8dac-1ce2693c390b",
+      "name": "Reprendre le PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3808,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: {}, binary: { data: $('Fabriquer le PDF').first().binary.data } }];"
+      }
+    },
+    {
+      "id": "45aceac9-70c3-5dd5-aad0-31636ac5fc01",
+      "name": "Archiver le PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4032,
+        300
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "name": "={{ $('Préparer le compte rendu').first().json.nom_pdf }}",
+        "inputDataFieldName": "data",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Préparer le compte rendu').first().json.dossier_drive_id }}"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "57369a87-0d4d-5e4c-aad5-338fb22a7f8d",
+      "name": "Audio à archiver ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4256,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Compte rendu demandé').first().binary?.audio) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "ae460bc7-d592-5d34-92ef-ccb88ee9b4b0",
+      "name": "Reprendre l'audio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4480,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Reprendre l'audio reçu de 02 (binaire `audio`) pour l'archiver dans le dossier du chantier, après l'envoi.\nconst t = $('Compte rendu demandé').first();\nreturn [{ json: { nom: t.json.cr_id + '_' + (t.json.nom_fichier || 'note.ogg') }, binary: { data: t.binary.audio } }];"
+      }
+    },
+    {
+      "id": "59363425-fc9a-5932-b031-bc78e6a712aa",
+      "name": "Archiver l'audio",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4704,
+        200
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "name": "={{ $json.nom }}",
+        "inputDataFieldName": "data",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Préparer le compte rendu').first().json.dossier_drive_id }}"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "04d28a20-d3e7-528e-bbca-c7fdad5b131b",
+      "name": "Finaliser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4928,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 03 - Finaliser, après l'annonce et l'archivage Drive (PDF, audio) : écritures du Sheet.\n// ---- début de commun/sheet.js ----\n// Onglets et colonnes du Google Sheet « Comptes rendus de chantier ».\n// Partagé par 00 - Installation et par les workflows qui lisent ou écrivent des lignes (// @inclure sheet.js).\nconst ENTETES = {\n  'Réglages': ['cle', 'valeur', 'commentaire'],\n  Chantiers: ['chantier_id', 'nom', 'client_civilite', 'client_nom', 'client_societe', 'client_email', 'adresse', 'code_postal',\n    'ville', 'alias', 'statut', 'validation_requise', 'dossier_drive_id', 'cree_le'],\n  Lots: ['lot_id', 'chantier_id', 'ordre', 'lot', 'date_debut', 'date_fin', 'avancement', 'avancement_le'],\n  'Comptes rendus': ['cr_id', 'chantier_id', 'version', 'statut', 'chat_id', 'message_id', 'source', 'note_recue_le',\n    'duree_audio_s', 'audio_drive_id', 'transcription', 'champs', 'citations', 'controles', 'confiance', 'ecarts',\n    'gravite_max', 'pdf_drive_id', 'transcrit_le', 'structure_le', 'pdf_le', 'envoye_le', 'delai_s', 'valide_le', 'erreur'],\n  // `declare` = avancement retenu (pourcentage dit, sinon estimation de l'état parlé ; `estime` = oui).\n  Avancements: ['cr_id', 'chantier_id', 'lot_id', 'lot', 'declare', 'prevu', 'ecart_pts', 'citation', 'etat', 'estime'],\n  'Réserves': ['reserve_id', 'cr_id', 'chantier_id', 'lot_id', 'lot', 'description', 'gravite', 'lot_deduit', 'citation',\n    'statut', 'levee_le'],\n  Photos: ['photo_id', 'chat_id', 'message_id', 'source', 'telegram_file_id', 'drive_id', 'nom_fichier', 'legende', 'recu_le',\n    'cr_id', 'statut'],\n  Alertes: ['alerte_id', 'cr_id', 'chantier_id', 'regle', 'gravite', 'message', 'envoyee_le'],\n};\n\n// Identifiant horodaté, sans collision entre exécutions parallèles (photos d'un album, notes simultanées).\nfunction nouvelId(prefixe) {\n  return prefixe + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();\n}\n// ---- fin de commun/sheet.js ----\n// ---- début de commun/btp.js ----\n// Paramétrage BTP des sous-workflows B3. Inclus dans les nœuds Code par `// @inclure btp.js`.\n// Rien de ceci n'est dans les sous-workflows B3 : ils reçoivent ces schémas, référentiels et règles en entrée.\n\nconst CONTEXTE_CR = \"note vocale d'un artisan du bâtiment, transcrite automatiquement : compte rendu de visite de chantier pour le client\";\nconst CONSIGNES_TRANSCRIPTION =\n  \"Le texte est une transcription automatique de la voix : un nom propre peut être mal orthographié ou remplacé par un homophone \" +\n  \"(par exemple « à 7 » pour « à Sète », « Mercié » pour « Mercier »). Rapproche-le de la liste fournie, mais recopie la citation \" +\n  \"telle qu'elle est écrite dans le texte.\";\n\nconst liste = v => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map(x => String(x).trim()).filter(Boolean);\n\n// Chantiers en cours -> référentiel B3 (indices : nom du client, société, ville, alias).\nfunction referentielChantiers(chantiers) {\n  return (chantiers || []).filter(c => !c.statut || c.statut === 'en cours').map(c => ({\n    id: c.chantier_id,\n    libelle: [c.client_civilite, c.client_nom, c.client_societe ? '(' + c.client_societe + ')' : '', '-', c.nom, '-', c.ville]\n      .filter(Boolean).join(' '),\n    indices: [c.client_nom, c.client_societe, c.ville, ...liste(c.alias)].filter(Boolean),\n  }));\n}\n\n// Lots d'un chantier -> référentiel B3 (le nom du lot est l'indice).\nfunction referentielLots(lots) {\n  return (lots || []).map(l => ({ id: l.lot_id, libelle: l.lot, indices: [l.lot] }));\n}\n\n// Mots donnés à Voxtral (context_bias) : mots simples, sans espace ni virgule (exigence de l'API).\nfunction motsTranscription(chantiers) {\n  const mots = new Set();\n  for (const c of chantiers || []) {\n    for (const m of [c.client_nom, c.ville, ...liste(c.alias), ...String(c.client_societe || '').split(/\\s+/)]) {\n      const mot = String(m || '').trim();\n      if (mot.length >= 3 && !/[\\s,]/.test(mot) && !/^(le|la|les|des|du|de)$/i.test(mot)) mots.add(mot);\n    }\n  }\n  return [...mots].slice(0, 100);\n}\n\nconst SCHEMA_CHANTIER = [\n  { nom: 'chantier', type: 'reference', referentiel: 'chantiers', requis: true, citation: true,\n    description: 'le chantier dont parle la note (client, ville, nom de la société ou du lieu)' },\n];\n\n// Échelle d'état parlée (validée le 2026-11-19) : les artisans disent « bien avancé » plutôt qu'un pourcentage.\n// Le pourcentage dit prime ; sinon l'avancement retenu est l'estimation de l'état (marqué « estimé »).\nconst ETATS_LOT = [\n  { valeur: 'pas commencé', quand: \"rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard\", pct: 0 },\n  { valeur: 'commencé', quand: 'travaux démarrés, « en cours », « on a attaqué », sans autre précision', pct: 25 },\n  { valeur: 'à moitié', quand: 'environ la moitié est faite', pct: 50 },\n  { valeur: 'bien avancé', quand: \"la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)\", pct: 75 },\n  { valeur: 'presque terminé', quand: 'il ne reste presque rien, « quasiment fini », « on finit demain »', pct: 90 },\n  { valeur: 'terminé', quand: 'fini, terminé, bouclé, posé, raccordé et essayé', pct: 100 },\n];\nconst PCT_ETAT = Object.fromEntries(ETATS_LOT.map(e => [e.valeur, e.pct]));\nconst GRAVITE_A_PRECISER = 'à préciser';\n\n// Avancement retenu pour un lot : pourcentage dit, sinon estimation de l'état.\nfunction avancementRetenu(a) {\n  if (a.pourcentage !== null && a.pourcentage !== undefined && a.pourcentage !== '') return { pct: Number(a.pourcentage), estime: false, etat: a.etat || '' };\n  if (a.etat && PCT_ETAT[a.etat] !== undefined) return { pct: PCT_ETAT[a.etat], estime: true, etat: a.etat };\n  return { pct: null, estime: false, etat: '' };\n}\n// Libellé d'un avancement : « terminé », « 60 % » ou « bien avancé (≈ 75 %) ».\nfunction libelleAvancement(a) {\n  const r = avancementRetenu(a);\n  if (r.pct === 100) return 'terminé';\n  if (r.pct === null) return '';\n  return r.estime ? r.etat + ' (≈ ' + r.pct + ' %)' : r.pct + ' %';\n}\n\nconst SCHEMA_DETAIL = [\n  { nom: 'date_visite', type: 'date', description: 'date de la visite si elle est dite explicitement, sinon null' },\n  { nom: 'avancements', type: 'liste', citation: true, description: 'avancement de chaque lot de travaux mentionné',\n    items: [\n      { nom: 'lot', type: 'reference', referentiel: 'lots', requis: true },\n      { nom: 'etat', type: 'enum', valeurs: ETATS_LOT.map(e => ({ valeur: e.valeur, quand: e.quand })),\n        description: \"où en est le lot, selon les mots de l'artisan\" },\n      { nom: 'pourcentage', type: 'pourcentage', description: 'seulement si un pourcentage ou une fraction chiffrée est dit, sinon null' },\n    ],\n    un_des: ['etat', 'pourcentage'] },\n  { nom: 'reserves', type: 'liste', citation: true, description: 'réserves, défauts, malfaçons ou problèmes signalés',\n    items: [\n      // Preuve souple : le lot d'une réserve est souvent sous-entendu (« carreaux fêlés » -> Carrelage) ; il est gardé,\n      // marqué `lot_deduit`. Enjeu faible (une étiquette), contrairement au chantier et aux avancements.\n      { nom: 'lot', type: 'reference', referentiel: 'lots', preuve: 'souple', description: 'lot concerné, null si aucun lot ne correspond' },\n      { nom: 'description', type: 'texte', requis: true, description: 'reformulation courte et factuelle, destinée au client' },\n      // Gravité non dite : null, la réserve est gardée « à préciser » (qualifiée ensuite dans le tableur).\n      { nom: 'gravite', type: 'enum',\n        description: \"déduite des mots de l'artisan et de la nature du défaut ; null seulement si rien ne permet de juger (réserve citée sans aucun détail)\",\n        valeurs: [\n          { valeur: 'mineure', quand: \"« petite réserve », « petit souci », « rien de grave », défaut ponctuel à reprendre (carreau fêlé, retouche) sans conséquence sur la suite\" },\n          { valeur: 'majeure', quand: \"« réserve importante », « il faut que l'expert passe », malfaçon sérieuse à traiter rapidement, sans arrêter le chantier\" },\n          { valeur: 'bloquante', quand: \"« bloquant », « on ne peut pas continuer », « non conforme » qui empêche la suite des travaux\" },\n        ] },\n    ] },\n  { nom: 'prochaines_etapes', type: 'liste', citation: true, description: 'actions prévues ensuite',\n    items: [\n      { nom: 'action', type: 'texte', requis: true, description: 'reformulation courte' },\n      { nom: 'echeance', type: 'texte', description: 'quand, tel que dit (« jeudi », « avant vendredi »), sinon null' },\n    ] },\n  { nom: 'remarques', type: 'texte', description: 'autre information utile pour le client, sinon null' },\n];\nconst CONTROLES_DETAIL = [{ nom: 'avancement_ou_reserve', type: 'un_des', champs: ['avancements', 'reserves'] }];\n\n// Avancement prévu au planning : interpolation linéaire entre date de début (0 %) et date de fin (100 %).\nfunction prevuAu(debut, fin, jour) {\n  const j = Date.parse(String(jour).slice(0, 10)), d = Date.parse(String(debut).slice(0, 10)), f = Date.parse(String(fin).slice(0, 10));\n  if (isNaN(j) || isNaN(d) || isNaN(f)) return null;\n  if (j <= d) return 0;\n  if (j >= f) return 100;\n  return Math.round((100 * (j - d)) / (f - d));\n}\n\nfunction reglesEcart(tolerance, seuilGrave) {\n  return [\n    { id: 'depassement', type: 'date_depassee', champ: 'avancement', date: 'date_fin', cible: 100, gravite: 'grave', remplace: ['retard'],\n      message: '{{libelle}} : fin prévue le {{date}}, avancement {{declare_texte}}' },\n    { id: 'retard', type: 'seuil_min', champ: 'avancement', attendu: 'prevu', tolerance: Number(tolerance),\n      paliers: [{ au_dela: Number(seuilGrave), gravite: 'grave' }, { au_dela: Number(tolerance), gravite: 'à surveiller' }],\n      message: '{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)' },\n    { id: 'baisse', type: 'baisse', champ: 'avancement', precedent: 'avancement_precedent', gravite: 'à vérifier',\n      message: '{{libelle}} : {{declare_texte}} déclaré, en baisse par rapport aux {{attendu}} % du dernier compte rendu' },\n    { id: 'reserve_bloquante', type: 'valeur_interdite', champ: 'gravite', valeurs: ['bloquante'], gravite: 'grave',\n      message: 'Réserve bloquante ({{lot_libelle}}) : {{description}}' },\n  ];\n}\n\n// Entrée de B3 - Écarts à partir du détail consolidé et des lots du chantier.\nfunction entreeEcarts(detail, lots, jour, tolerance, seuilGrave) {\n  const parId = Object.fromEntries((lots || []).map(l => [l.lot_id, l]));\n  const entites = (detail.avancements || []).map(a => {\n    const l = parId[a.lot] || {};\n    return {\n      id: a.lot, libelle: l.lot || a.lot,\n      mesures: { avancement: avancementRetenu(a).pct, declare_texte: libelleAvancement(a) },\n      attendus: { prevu: prevuAu(l.date_debut, l.date_fin, jour), date_fin: l.date_fin,\n        avancement_precedent: l.avancement === '' || l.avancement === undefined ? null : Number(l.avancement) || null },\n    };\n  });\n  const elements = (detail.reserves || []).map((r, i) => ({\n    id: 'R' + (i + 1), entite: r.lot, lot_libelle: (parId[r.lot] || {}).lot || 'sans lot', description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER,\n  }));\n  return { date_ref: String(jour).slice(0, 10), entites, elements, regles: reglesEcart(tolerance, seuilGrave), alerte_si: ['grave', 'à surveiller'] };\n}\n// ---- fin de commun/btp.js ----\n// ---- début de commun/lecture.js ----\n// Lecture du Sheet en un seul appel : le nœud HTTP « Lire le Sheet » fait un values:batchGet de tous les onglets\n// (UNFORMATTED_VALUE) ; lireOnglets() le transforme en tableaux d'objets avec leur row_number.\nfunction lireOnglets(reponse) {\n  const out = {};\n  for (const plage of (reponse && reponse.valueRanges) || []) {\n    const onglet = plage.range.split('!')[0].replace(/^'|'$/g, '');\n    const [entetes = [], ...lignes] = plage.values || [];\n    out[onglet] = lignes\n      .map((l, i) => {\n        const o = { row_number: i + 2 };\n        entetes.forEach((h, j) => { o[h] = l[j] === undefined ? '' : l[j]; });\n        return o;\n      })\n      .filter(o => entetes.some(h => o[h] !== ''));\n  }\n  out.reglages = Object.fromEntries((out['Réglages'] || []).map(r => [r.cle, String(r.valeur)]));\n  return out;\n}\n\nconst json = v => { if (!v) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };\nconst vrai = v => v === true || /^(true|vrai|oui|1)$/i.test(String(v).trim());\n// ---- fin de commun/lecture.js ----\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst e = $('Compte rendu demandé').first().json;\nconst p = $('Préparer le compte rendu').first().json;\nconst env = $('Préparer les envois').first().json;\nconst a = $('Annonce').first().json;\nconst detail = $('Détail retenu').first().json;\nconst ecarts = $('Appliquer les écarts').first().json;\nconst pdfDriveId = $('Archiver le PDF').first().json.id;\nconst audioDriveId = $(\"Archiver l'audio\").isExecuted ? $(\"Archiver l'audio\").first().json.id : e.audio_drive_id;\nconst parLot = Object.fromEntries(p.lots.map(l => [l.lot_id, l]));\nconst maintenantIso = horodatage();\n\n// Reprise après le bouton Valider (04) : la validation est datée ; sans correction, avancements, réserves, alertes et photos sont\n// déjà écrits (rien n'est dupliqué) ; avec corrections, les réserves précédentes de ce compte rendu sont « remplacées ».\nconst reprise = !!e.reprise;\nconst corrige = reprise && !!e.champs_corriges;\nconst ligneCr = {\n  cr_id: e.cr_id, chantier_id: e.chantier_id, version: p.version, statut: a.statut, chat_id: String(e.chat_id), message_id: e.message_id, source: e.source,\n  note_recue_le: e.note_recue_le, duree_audio_s: e.duree_audio_s, audio_drive_id: audioDriveId, transcription: e.transcription,\n  champs: detail.champs, citations: detail.citations, controles: detail.controles, confiance: detail.confiance,\n  ecarts: ecarts.ecarts, gravite_max: ecarts.gravite_max || '', pdf_drive_id: pdfDriveId, transcrit_le: e.transcrit_le,\n  structure_le: p.structure_le, pdf_le: env.pdf_le, envoye_le: a.envoye_le, delai_s: a.delai_s, valide_le: reprise ? maintenantIso : '', erreur: a.erreur,\n};\n\nconst prevuDe = Object.fromEntries(p.lots.map(l => [l.lot_id, prevuAu(l.date_debut, l.date_fin, p.jour)]));\nconst retenus = (detail.champs.avancements || []).map(x => ({ x, r: avancementRetenu(x) })).filter(o => o.r.pct !== null);\nconst Avancements = retenus.map(({ x, r }) => ({\n  cr_id: e.cr_id, chantier_id: e.chantier_id, lot_id: x.lot, lot: (parLot[x.lot] || {}).lot || x.lot, declare: r.pct,\n  prevu: prevuDe[x.lot] ?? '', ecart_pts: prevuDe[x.lot] !== undefined && prevuDe[x.lot] !== null ? prevuDe[x.lot] - r.pct : '', citation: x.citation,\n  etat: r.etat, estime: r.estime ? 'oui' : '',\n}));\nconst Reserves = (detail.champs.reserves || []).map(r => ({\n  reserve_id: nouvelId('RES-'), cr_id: e.cr_id, chantier_id: e.chantier_id, lot_id: r.lot || '', lot: (parLot[r.lot] || {}).lot || '',\n  description: r.description, gravite: r.gravite || GRAVITE_A_PRECISER, lot_deduit: r.lot_deduit ? 'oui' : '', citation: r.citation, statut: 'ouverte', levee_le: '',\n}));\nconst Alertes = a.alertables.map(k => ({\n  alerte_id: nouvelId('AL-'), cr_id: e.cr_id, chantier_id: e.chantier_id, regle: k.regle, gravite: k.gravite, message: k.message, envoyee_le: maintenantIso,\n}));\n\nconst s = lireOnglets($('Lire le Sheet').first().json);\nconst anciennes = [];\nconst updates = [\n  ...(reprise ? [] : p.photos.map(ph => ({ onglet: 'Photos', row_number: ph.row_number, champs: { cr_id: e.cr_id, statut: 'rattachée' } }))),\n  ...((reprise && !corrige) ? [] : retenus.filter(({ x }) => parLot[x.lot]).map(({ x, r }) => ({ onglet: 'Lots', row_number: parLot[x.lot].row_number,\n    champs: { avancement: r.pct, avancement_le: maintenantIso } }))),\n  ...anciennes.map(r => ({ onglet: 'Réserves', row_number: r.row_number, champs: { statut: 'remplacée' } })),\n];\n// Reprise : les lignes Avancements et Réserves du Sheet sont déjà la version validée (corrections comprises) : rien n'est ajouté.\nconst appends = reprise ? {} : { Avancements, 'Réserves': Reserves, Alertes };\nif (e.cr_row_number) updates.push({ onglet: 'Comptes rendus', row_number: e.cr_row_number, champs: ligneCr });\nelse appends['Comptes rendus'] = [ligneCr];\n\nreturn [{ json: { appends, updates } }];"
+      }
+    },
+    {
+      "id": "10e5b05a-034b-5ba8-8bdc-3ef3d4ae5347",
+      "name": "Écrire dans le Sheet",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        5152,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] Outil - Écrire dans le Sheet"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "2fe6c76f-2dab-52fb-a471-67864fada847",
+      "name": "À valider ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5376,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$('Annonce').first().json.validation }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "565994db-8960-56d2-86e3-ba55cc9da351",
+      "name": "Demander la validation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5600,
+        520
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Annonce').first().json.validation.chat_id }}",
+        "text": "={{ $('Annonce').first().json.validation.texte }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Valider et envoyer au client",
+                    "additionalFields": {
+                      "callback_data": "={{ $('Annonce').first().json.validation.data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "6c141e79-133b-5d7d-8609-8ebeeb8b7e6e",
+      "name": "Sticky Note 3aed62dc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -40
+      ],
+      "parameters": {
+        "content": "## 03 - Compte rendu (sous-workflow appelé par 02, 02b ou 04)\n\nTranscription + chantier reconnu → **B3 - Consolider** (avancements, réserves, étapes, lots du chantier) → note illisible : demande de redicter ; sinon **B3 - Écarts** (planning du jour) → photos du même compte reçues dans la fenêtre avant la note → **PDF** (gabarit HTML du nœud « Assembler la demande PDF », rendu par **Gotenberg**) archivé dans le dossier Drive du chantier.\n\n**Envoi au client** par B3 - Notifier, sauf validation requise (colonne `validation_requise` du chantier, ou écart **grave**) : le compte rendu attend alors le bouton « Valider et envoyer » (04), envoyé sur Telegram après les écritures du Sheet. Message à l'artisan (« ✅ envoyé en 9 s » ou « ⏸️ en attente de validation »), **alerte** e-mail au conducteur de travaux si un écart est grave ou à surveiller.",
+        "color": 5,
+        "width": 900,
+        "height": 260
+      }
+    }
+  ],
+  "connections": {
+    "Compte rendu demandé": {
+      "main": [
+        [
+          {
+            "node": "Lire le Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le Sheet": {
+      "main": [
+        [
+          {
+            "node": "Reprise ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reprise ?": {
+      "main": [
+        [
+          {
+            "node": "Reprendre le détail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lire le détail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reprendre le détail": {
+      "main": [
+        [
+          {
+            "node": "Détail retenu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Détail retenu": {
+      "main": [
+        [
+          {
+            "node": "Compte rendu lisible ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le détail": {
+      "main": [
+        [
+          {
+            "node": "Consolider le détail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolider le détail": {
+      "main": [
+        [
+          {
+            "node": "Détail retenu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compte rendu lisible ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer les écarts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Note illisible",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer les écarts": {
+      "main": [
+        [
+          {
+            "node": "Appliquer les écarts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Appliquer les écarts": {
+      "main": [
+        [
+          {
+            "node": "Préparer le compte rendu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer le compte rendu": {
+      "main": [
+        [
+          {
+            "node": "Des photos ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Des photos ?": {
+      "main": [
+        [
+          {
+            "node": "Une ligne par photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assembler la demande PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Une ligne par photo": {
+      "main": [
+        [
+          {
+            "node": "Télécharger les photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger les photos": {
+      "main": [
+        [
+          {
+            "node": "Assembler la demande PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assembler la demande PDF": {
+      "main": [
+        [
+          {
+            "node": "Fabriquer le PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note illisible": {
+      "main": [
+        [
+          {
+            "node": "Écrire (illisible)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écrire (illisible)": {
+      "main": [
+        [
+          {
+            "node": "Demander de redicter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fabriquer le PDF": {
+      "main": [
+        [
+          {
+            "node": "Préparer les envois",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer les envois": {
+      "main": [
+        [
+          {
+            "node": "Envoyer au client ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer au client ?": {
+      "main": [
+        [
+          {
+            "node": "Envoyer au client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Annonce",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer au client": {
+      "main": [
+        [
+          {
+            "node": "Annonce",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Annonce": {
+      "main": [
+        [
+          {
+            "node": "Annoncer à l'artisan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Annoncer à l'artisan": {
+      "main": [
+        [
+          {
+            "node": "Alerte ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerte ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer l'alerte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reprendre le PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer l'alerte": {
+      "main": [
+        [
+          {
+            "node": "Alerter le conducteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerter le conducteur": {
+      "main": [
+        [
+          {
+            "node": "Reprendre le PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reprendre le PDF": {
+      "main": [
+        [
+          {
+            "node": "Archiver le PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archiver le PDF": {
+      "main": [
+        [
+          {
+            "node": "Audio à archiver ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio à archiver ?": {
+      "main": [
+        [
+          {
+            "node": "Reprendre l'audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finaliser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reprendre l'audio": {
+      "main": [
+        [
+          {
+            "node": "Archiver l'audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archiver l'audio": {
+      "main": [
+        [
+          {
+            "node": "Finaliser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finaliser": {
+      "main": [
+        [
+          {
+            "node": "Écrire dans le Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écrire dans le Sheet": {
+      "main": [
+        [
+          {
+            "node": "À valider ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "À valider ?": {
+      "main": [
+        [
+          {
+            "node": "Demander la validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "name": "[CR chantier] 01a - Traiter une photo",
+  "nodes": [
+    {
+      "id": "ce556db6-02e8-5938-b9f0-5805a84722ec",
+      "name": "Photo reçue",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "cadf49b2-4460-5d8e-9232-b22715824b3f",
+      "name": "Déposer dans _reception",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "name": "={{ $json.nom_fichier }}",
+        "inputDataFieldName": "data",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "VOTRE_ID_DOSSIER_RECEPTION"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "05eced26-c2d0-5716-ac59-0c86fd338c18",
+      "name": "Préparer les lignes Photos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 01a - Une ligne `Photos` par photo reçue, en attente de rattachement à la prochaine note du même chat.\n// ---- début de commun/sheet.js ----\n// Onglets et colonnes du Google Sheet « Comptes rendus de chantier ».\n// Partagé par 00 - Installation et par les workflows qui lisent ou écrivent des lignes (// @inclure sheet.js).\nconst ENTETES = {\n  'Réglages': ['cle', 'valeur', 'commentaire'],\n  Chantiers: ['chantier_id', 'nom', 'client_civilite', 'client_nom', 'client_societe', 'client_email', 'adresse', 'code_postal',\n    'ville', 'alias', 'statut', 'validation_requise', 'dossier_drive_id', 'cree_le'],\n  Lots: ['lot_id', 'chantier_id', 'ordre', 'lot', 'date_debut', 'date_fin', 'avancement', 'avancement_le'],\n  'Comptes rendus': ['cr_id', 'chantier_id', 'version', 'statut', 'chat_id', 'message_id', 'source', 'note_recue_le',\n    'duree_audio_s', 'audio_drive_id', 'transcription', 'champs', 'citations', 'controles', 'confiance', 'ecarts',\n    'gravite_max', 'pdf_drive_id', 'transcrit_le', 'structure_le', 'pdf_le', 'envoye_le', 'delai_s', 'valide_le', 'erreur'],\n  // `declare` = avancement retenu (pourcentage dit, sinon estimation de l'état parlé ; `estime` = oui).\n  Avancements: ['cr_id', 'chantier_id', 'lot_id', 'lot', 'declare', 'prevu', 'ecart_pts', 'citation', 'etat', 'estime'],\n  'Réserves': ['reserve_id', 'cr_id', 'chantier_id', 'lot_id', 'lot', 'description', 'gravite', 'lot_deduit', 'citation',\n    'statut', 'levee_le'],\n  Photos: ['photo_id', 'chat_id', 'message_id', 'source', 'telegram_file_id', 'drive_id', 'nom_fichier', 'legende', 'recu_le',\n    'cr_id', 'statut'],\n  Alertes: ['alerte_id', 'cr_id', 'chantier_id', 'regle', 'gravite', 'message', 'envoyee_le'],\n};\n\n// Identifiant horodaté, sans collision entre exécutions parallèles (photos d'un album, notes simultanées).\nfunction nouvelId(prefixe) {\n  return prefixe + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();\n}\n// ---- fin de commun/sheet.js ----\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst recues = $('Photo reçue').all();\nconst deposees = $input.all();\nconst Photos = recues.map((r, i) => ({\n  photo_id: nouvelId('PH-'),\n  chat_id: String(r.json.chat_id),\n  message_id: r.json.message_id || '',\n  source: r.json.source || 'telegram',\n  telegram_file_id: r.json.telegram_file_id || '',\n  drive_id: deposees[i].json.id,\n  nom_fichier: r.json.nom_fichier,\n  legende: r.json.legende || '',\n  recu_le: r.json.recu_le || horodatage(),\n  cr_id: '',\n  statut: 'en attente',\n}));\nreturn [{ json: { appends: { Photos } } }];"
+      }
+    },
+    {
+      "id": "4af49f91-202e-5fba-82a7-d858db781d7b",
+      "name": "Écrire dans le Sheet",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "[CR chantier] Outil - Écrire dans le Sheet"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "8999edb7-6aae-5d61-8bb2-f745e096d913",
+      "name": "Sticky Note 2663e022",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        60
+      ],
+      "parameters": {
+        "content": "## 01a - Traiter une photo\n\nAppelé par 01 (Telegram) , une exécution par photo ou par lot. La photo part dans `_reception` et une ligne `Photos` « en attente » est ajoutée : la prochaine note du même chat la rattachera (fenêtre `fenetre_photos_min`). Pas de réponse Telegram par photo (un album = plusieurs messages) : c'est l'accusé de la note qui annonce les photos.",
+        "color": 5,
+        "width": 700,
+        "height": 200
+      }
+    }
+  ],
+  "connections": {
+    "Photo reçue": {
+      "main": [
+        [
+          {
+            "node": "Déposer dans _reception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Déposer dans _reception": {
+      "main": [
+        [
+          {
+            "node": "Préparer les lignes Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer les lignes Photos": {
+      "main": [
+        [
+          {
+            "node": "Écrire dans le Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "name": "[CR chantier] Outil - Écrire dans le Sheet",
+  "nodes": [
+    {
+      "id": "1004534d-0ade-5e44-abad-89c837504d83",
+      "name": "Écritures demandées",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "c28dba62-9a5e-529b-9499-2008ccb62aa4",
+      "name": "Convertir en requêtes Sheets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Outil - Écrire dans le Sheet : convertit les écritures demandées en appels à l'API Sheets.\n// Entrée (un ou plusieurs items) : { appends: { Onglet: [objets] }, updates: [{ onglet, row_number, champs: { colonne: valeur } }] }\n// - ajouts : values:append (une requête par onglet, sans collision entre exécutions parallèles) ;\n// - mises à jour : values:batchUpdate cellule par cellule, seulement les colonnes modifiées\n//   (on n'écrase jamais une colonne écrite à la main dans le tableur entre la lecture et l'écriture).\n// ---- début de commun/sheet.js ----\n// Onglets et colonnes du Google Sheet « Comptes rendus de chantier ».\n// Partagé par 00 - Installation et par les workflows qui lisent ou écrivent des lignes (// @inclure sheet.js).\nconst ENTETES = {\n  'Réglages': ['cle', 'valeur', 'commentaire'],\n  Chantiers: ['chantier_id', 'nom', 'client_civilite', 'client_nom', 'client_societe', 'client_email', 'adresse', 'code_postal',\n    'ville', 'alias', 'statut', 'validation_requise', 'dossier_drive_id', 'cree_le'],\n  Lots: ['lot_id', 'chantier_id', 'ordre', 'lot', 'date_debut', 'date_fin', 'avancement', 'avancement_le'],\n  'Comptes rendus': ['cr_id', 'chantier_id', 'version', 'statut', 'chat_id', 'message_id', 'source', 'note_recue_le',\n    'duree_audio_s', 'audio_drive_id', 'transcription', 'champs', 'citations', 'controles', 'confiance', 'ecarts',\n    'gravite_max', 'pdf_drive_id', 'transcrit_le', 'structure_le', 'pdf_le', 'envoye_le', 'delai_s', 'valide_le', 'erreur'],\n  // `declare` = avancement retenu (pourcentage dit, sinon estimation de l'état parlé ; `estime` = oui).\n  Avancements: ['cr_id', 'chantier_id', 'lot_id', 'lot', 'declare', 'prevu', 'ecart_pts', 'citation', 'etat', 'estime'],\n  'Réserves': ['reserve_id', 'cr_id', 'chantier_id', 'lot_id', 'lot', 'description', 'gravite', 'lot_deduit', 'citation',\n    'statut', 'levee_le'],\n  Photos: ['photo_id', 'chat_id', 'message_id', 'source', 'telegram_file_id', 'drive_id', 'nom_fichier', 'legende', 'recu_le',\n    'cr_id', 'statut'],\n  Alertes: ['alerte_id', 'cr_id', 'chantier_id', 'regle', 'gravite', 'message', 'envoyee_le'],\n};\n\n// Identifiant horodaté, sans collision entre exécutions parallèles (photos d'un album, notes simultanées).\nfunction nouvelId(prefixe) {\n  return prefixe + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();\n}\n// ---- fin de commun/sheet.js ----\n// ---- début de commun/config.js ----\n// Identifiants de VOTRE installation : affichés par le dernier nœud de « 00 - Installation ».\n// Remplacez les repères VOTRE_ID_… dans tous les fichiers JSON avant de les importer (voir le README).\nconst SHEET_ID = 'VOTRE_ID_TABLEUR';\nconst DOSSIER_RECEPTION_ID = 'VOTRE_ID_DOSSIER_RECEPTION';\n// Liste blanche : identifiants Telegram autorisés à parler au bot (chat privé : chat_id = identifiant de la personne).\n// Un compte inconnu reçoit un refus poli qui affiche son identifiant : ajoutez-le ici, entre apostrophes.\nconst CHAT_IDS_AUTORISES = ['VOTRE_ID_TELEGRAM'];\nconst ZONE = 'Europe/Paris';\nconst maintenant = () => DateTime.now().setZone(ZONE);\nconst horodatage = () => maintenant().toISO({ suppressMilliseconds: true });\n// ---- fin de commun/config.js ----\nconst valeur = v => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : v);\nconst lettre = i => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };\nconst base = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\n\nconst ajouts = {};\nconst data = [];\nfor (const item of $input.all()) {\n  const { appends = {}, updates = [] } = item.json;\n  for (const [onglet, lignes] of Object.entries(appends)) {\n    if (!ENTETES[onglet]) throw new Error('Onglet inconnu : ' + onglet);\n    (ajouts[onglet] = ajouts[onglet] || []).push(...(lignes || []).map(l => ENTETES[onglet].map(c => valeur(l[c]))));\n  }\n  for (const u of updates) {\n    if (!u.row_number) throw new Error('Mise à jour sans row_number : ' + JSON.stringify(u));\n    for (const [col, v] of Object.entries(u.champs || {})) {\n      const j = ENTETES[u.onglet].indexOf(col);\n      if (j < 0) throw new Error('Colonne inconnue : ' + u.onglet + '.' + col);\n      data.push({ range: \"'\" + u.onglet + \"'!\" + lettre(j) + u.row_number, values: [[valeur(v)]] });\n    }\n  }\n}\n\nconst requetes = Object.entries(ajouts).filter(([, l]) => l.length).map(([onglet, values]) => ({\n  json: {\n    url: base + '/values/' + encodeURIComponent(\"'\" + onglet + \"'!A1\") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',\n    body: { values },\n    resume: onglet + ' +' + values.length,\n  },\n}));\nif (data.length) requetes.push({ json: { url: base + '/values:batchUpdate', body: { valueInputOption: 'RAW', data }, resume: data.length + ' cellule(s)' } });\nreturn requetes;"
+      }
+    },
+    {
+      "id": "41421215-c417-5d24-94cc-b8add8737e64",
+      "name": "Écrire dans Google Sheets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "5433bb9f-c6c0-5677-ab26-39f918bf2d4a",
+      "name": "Résumé des écritures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { ok: true, ecritures: $('Convertir en requêtes Sheets').all().map(i => i.json.resume) } }];"
+      }
+    },
+    {
+      "id": "14ca530c-ecc1-5cf3-a66d-7318221dc9f4",
+      "name": "Sticky Note 8b3a1071",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {
+        "content": "## Outil - Écrire dans le Sheet\n\nEntrée : `appends` { Onglet: [objets] } et `updates` [{ onglet, row_number, champs }]. Ajouts par `values:append` (pas de collision entre exécutions), mises à jour cellule par cellule (seules les colonnes modifiées). Colonnes dans `n8n/commun/sheet.js`.",
+        "color": 4,
+        "width": 700,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "Écritures demandées": {
+      "main": [
+        [
+          {
+            "node": "Convertir en requêtes Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir en requêtes Sheets": {
+      "main": [
+        [
+          {
+            "node": "Écrire dans Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écrire dans Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Résumé des écritures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

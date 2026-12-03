@@ -1,0 +1,54 @@
+{
+  "tolerance_retard_pts": 10,
+  "seuil_grave_pts": 25,
+  "regles": [
+    {
+      "id": "depassement",
+      "type": "date_depassee",
+      "champ": "avancement",
+      "date": "date_fin",
+      "cible": 100,
+      "gravite": "grave",
+      "remplace": [
+        "retard"
+      ],
+      "message": "{{libelle}} : fin prévue le {{date}}, avancement {{declare_texte}}"
+    },
+    {
+      "id": "retard",
+      "type": "seuil_min",
+      "champ": "avancement",
+      "attendu": "prevu",
+      "tolerance": 10,
+      "paliers": [
+        {
+          "au_dela": 25,
+          "gravite": "grave"
+        },
+        {
+          "au_dela": 10,
+          "gravite": "à surveiller"
+        }
+      ],
+      "message": "{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)"
+    },
+    {
+      "id": "baisse",
+      "type": "baisse",
+      "champ": "avancement",
+      "precedent": "avancement_precedent",
+      "gravite": "à vérifier",
+      "message": "{{libelle}} : {{declare_texte}} déclaré, en baisse par rapport aux {{attendu}} % du dernier compte rendu"
+    },
+    {
+      "id": "reserve_bloquante",
+      "type": "valeur_interdite",
+      "champ": "gravite",
+      "valeurs": [
+        "bloquante"
+      ],
+      "gravite": "grave",
+      "message": "Réserve bloquante ({{lot_libelle}}) : {{description}}"
+    }
+  ]
+}

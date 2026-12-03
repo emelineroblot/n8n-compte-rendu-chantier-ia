@@ -1,0 +1,137 @@
+{
+  "chantier": [
+    {
+      "nom": "chantier",
+      "type": "reference",
+      "referentiel": "chantiers",
+      "requis": true,
+      "citation": true,
+      "description": "le chantier dont parle la note (client, ville, nom de la société ou du lieu)"
+    }
+  ],
+  "compte_rendu": [
+    {
+      "nom": "date_visite",
+      "type": "date",
+      "description": "date de la visite si elle est dite explicitement, sinon null"
+    },
+    {
+      "nom": "avancements",
+      "type": "liste",
+      "citation": true,
+      "description": "avancement de chaque lot de travaux mentionné",
+      "items": [
+        {
+          "nom": "lot",
+          "type": "reference",
+          "referentiel": "lots",
+          "requis": true
+        },
+        {
+          "nom": "etat",
+          "type": "enum",
+          "valeurs": [
+            {
+              "valeur": "pas commencé",
+              "quand": "rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard"
+            },
+            {
+              "valeur": "commencé",
+              "quand": "travaux démarrés, « en cours », « on a attaqué », sans autre précision"
+            },
+            {
+              "valeur": "à moitié",
+              "quand": "environ la moitié est faite"
+            },
+            {
+              "valeur": "bien avancé",
+              "quand": "la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)"
+            },
+            {
+              "valeur": "presque terminé",
+              "quand": "il ne reste presque rien, « quasiment fini », « on finit demain »"
+            },
+            {
+              "valeur": "terminé",
+              "quand": "fini, terminé, bouclé, posé, raccordé et essayé"
+            }
+          ],
+          "description": "où en est le lot, selon les mots de l'artisan"
+        },
+        {
+          "nom": "pourcentage",
+          "type": "pourcentage",
+          "description": "seulement si un pourcentage ou une fraction chiffrée est dit, sinon null"
+        }
+      ],
+      "un_des": [
+        "etat",
+        "pourcentage"
+      ]
+    },
+    {
+      "nom": "reserves",
+      "type": "liste",
+      "citation": true,
+      "description": "réserves, défauts, malfaçons ou problèmes signalés",
+      "items": [
+        {
+          "nom": "lot",
+          "type": "reference",
+          "referentiel": "lots",
+          "preuve": "souple",
+          "description": "lot concerné, null si aucun lot ne correspond"
+        },
+        {
+          "nom": "description",
+          "type": "texte",
+          "requis": true,
+          "description": "reformulation courte et factuelle, destinée au client"
+        },
+        {
+          "nom": "gravite",
+          "type": "enum",
+          "description": "déduite des mots de l'artisan et de la nature du défaut ; null seulement si rien ne permet de juger (réserve citée sans aucun détail)",
+          "valeurs": [
+            {
+              "valeur": "mineure",
+              "quand": "« petite réserve », « petit souci », « rien de grave », défaut ponctuel à reprendre (carreau fêlé, retouche) sans conséquence sur la suite"
+            },
+            {
+              "valeur": "majeure",
+              "quand": "« réserve importante », « il faut que l'expert passe », malfaçon sérieuse à traiter rapidement, sans arrêter le chantier"
+            },
+            {
+              "valeur": "bloquante",
+              "quand": "« bloquant », « on ne peut pas continuer », « non conforme » qui empêche la suite des travaux"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "nom": "prochaines_etapes",
+      "type": "liste",
+      "citation": true,
+      "description": "actions prévues ensuite",
+      "items": [
+        {
+          "nom": "action",
+          "type": "texte",
+          "requis": true,
+          "description": "reformulation courte"
+        },
+        {
+          "nom": "echeance",
+          "type": "texte",
+          "description": "quand, tel que dit (« jeudi », « avant vendredi »), sinon null"
+        }
+      ]
+    },
+    {
+      "nom": "remarques",
+      "type": "texte",
+      "description": "autre information utile pour le client, sinon null"
+    }
+  ]
+}

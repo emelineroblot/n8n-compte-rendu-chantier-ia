@@ -1,0 +1,32 @@
+[
+  {
+    "valeur": "pas commencé",
+    "quand": "rien n'est fait sur ce lot, ou démarrage annoncé pour plus tard",
+    "pct": 0
+  },
+  {
+    "valeur": "commencé",
+    "quand": "travaux démarrés, « en cours », « on a attaqué », sans autre précision",
+    "pct": 25
+  },
+  {
+    "valeur": "à moitié",
+    "quand": "environ la moitié est faite",
+    "pct": 50
+  },
+  {
+    "valeur": "bien avancé",
+    "quand": "la plus grande partie est faite, il reste une partie (finitions, appareillage, une pièce…)",
+    "pct": 75
+  },
+  {
+    "valeur": "presque terminé",
+    "quand": "il ne reste presque rien, « quasiment fini », « on finit demain »",
+    "pct": 90
+  },
+  {
+    "valeur": "terminé",
+    "quand": "fini, terminé, bouclé, posé, raccordé et essayé",
+    "pct": 100
+  }
+]
