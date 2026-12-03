@@ -1,6 +1,6 @@
 # Les règles d'écart au planning
 
-**L'IA ne juge pas votre chantier : elle lit. Ce sont vos règles qui comparent au planning.** Les règles tournent en code, dans le sous-workflow `B3 - Écarts`, sans IA : à note égale et planning égal, le résultat est toujours le même.
+**L'IA ne juge pas votre chantier : elle lit. Ce sont vos règles qui comparent au planning.** Les règles tournent en code, dans le sous-workflow `Règles d'écart`, sans IA : à note égale et planning égal, le résultat est toujours le même.
 
 Fichier : [`regles.json`](regles.json), les règles telles qu'elles sont passées au sous-workflow (seuils de la démo : 10 et 25 points).
 
@@ -36,4 +36,4 @@ Avant même les règles d'écart, la lecture par l'IA applique une règle simple
 
 Les deux seuils sont dans l'onglet **Réglages** du tableur : `tolerance_retard_pts` (10) et `seuil_grave_pts` (25). Ils s'appliquent à la note suivante, sans toucher aux workflows.
 
-Pour ajouter ou modifier une règle, le sous-workflow `B3 - Écarts` connaît 5 types : `seuil_min`, `seuil_max` (avec tolérance et paliers de gravité), `date_depassee`, `baisse` et `valeur_interdite`. Les règles se décrivent dans la fonction `reglesEcart()`, dans le nœud « Préparer les écarts » du workflow 03. Chaque règle porte un message lisible, par exemple `{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)`.
+Pour ajouter ou modifier une règle, le sous-workflow `Règles d'écart` connaît 5 types : `seuil_min`, `seuil_max` (avec tolérance et paliers de gravité), `date_depassee`, `baisse` et `valeur_interdite`. Les règles se décrivent dans la fonction `reglesEcart()`, dans le nœud « Préparer les écarts » du workflow 03. Chaque règle porte un message lisible, par exemple `{{libelle}} : {{declare_texte}} déclaré pour {{attendu}} % prévu ({{ecart}} points de retard)`.
